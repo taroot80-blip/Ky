@@ -103,7 +103,8 @@ public final class KiboardService extends InputMethodService {
         view.resetTouches();
         view.numericOnly = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME;
         view.arabic = Prefs.arabic(this);
-        view.tashkeel = Prefs.get(this, Prefs.TASHKEEL);
+        view.extra = Prefs.of(this).getInt("extra", Prefs.get(this, Prefs.TASHKEEL) ? 1 : 0);
+        view.menuOpen = false;
         view.tall = Prefs.get(this, Prefs.TALL);
         view.scale = Prefs.of(this).getFloat("scale", 1f);
         view.symbols = false;
@@ -261,6 +262,14 @@ public final class KiboardService extends InputMethodService {
 
     void moveCursor(int dir) {
         sendDownUpKeyEvents(dir > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT);
+    }
+
+    /** يختار ما يظهر في الصف فوق الحروف، ويحفظه. */
+    void setExtra(int e) {
+        if (!view.arabic && (e == 1 || e == 2)) { view.flash("الحركات والهمزات في اللوحة العربية"); return; }
+        view.extra = e;
+        Prefs.of(this).edit().putInt("extra", e).putBoolean(Prefs.TASHKEEL, e == 1).apply();
+        view.rebuild();
     }
 
     void saveScale(float s) { Prefs.of(this).edit().putFloat("scale", s).apply(); }
@@ -432,9 +441,7 @@ public final class KiboardService extends InputMethodService {
                 return;
             case KeyboardView.T_TASHKEEL:
                 if (!view.arabic) { view.flash("التشكيل في اللوحة العربية"); return; }
-                view.tashkeel = !view.tashkeel;
-                Prefs.set(this, Prefs.TASHKEEL, view.tashkeel);
-                view.rebuild();
+                setExtra(view.extra == 1 ? 0 : 1);
                 return;
             case KeyboardView.T_FOLD:
                 view.toggleFold();

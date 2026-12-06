@@ -65,7 +65,11 @@ final class KeyboardView extends View {
 
     // الحالة
     int mode = MODE_KEYS;
-    boolean arabic = true, symbols, moreSymbols, tashkeel = true, tall, listening, numericOnly, folded;
+    boolean arabic = true, symbols, moreSymbols, tall, listening, numericOnly, folded, menuOpen;
+    /** الصف فوق الحروف: 0 بلا، 1 الحركات، 2 الهمزات، 3 الأرقام */
+    int extra = 1;
+    static final String[] MENU = {"الحركات", "الهمزات", "الأرقام", "بلا شريط"};
+    static final int[] MENU_EXTRA = {1, 2, 3, 0};
     int shift; // 0 بلا، 1 حرف واحد، 2 تثبيت
     String enterLabel; // null يعني سهم السطر الجديد
     String micText = "";
@@ -78,7 +82,9 @@ final class KeyboardView extends View {
 
     private List<List<Key>> rows = new ArrayList<>();
     private final RectF[] toolRects = new RectF[TOOLS];
-    private final RectF[] tashRects = new RectF[Layouts.TASHKEEL.length];
+    private final RectF[] tashRects = new RectF[10];
+    private final RectF dotsRect = new RectF();
+    private final RectF[] menuRects = new RectF[MENU.length];
     private final RectF[] suggRects = new RectF[3];
     private final RectF stripRect = new RectF(), keysRect = new RectF();
     private int pressedTool = -1, pressedTash = -1, pressedSugg = -1;
@@ -120,6 +126,7 @@ final class KeyboardView extends View {
         for (int i = 0; i < TOOLS; i++) toolRects[i] = new RectF();
         for (int i = 0; i < tashRects.length; i++) tashRects[i] = new RectF();
         for (int i = 0; i < 3; i++) suggRects[i] = new RectF();
+        for (int i = 0; i < menuRects.length; i++) menuRects[i] = new RectF();
         stroke.setStyle(Paint.Style.STROKE);
         icon.setStyle(Paint.Style.STROKE);
         icon.setStrokeCap(Paint.Cap.ROUND);
@@ -141,11 +148,20 @@ final class KeyboardView extends View {
         invalidate();
     }
 
-    private boolean showTashkeel() { return tashkeel && arabic && mode == MODE_KEYS && !symbols && !numericOnly; }
+    private boolean showTashkeel() {
+        return extra > 0 && mode == MODE_KEYS && !symbols && !numericOnly && (arabic || extra == 3);
+    }
+
+    /** محتوى الصف فوق الحروف حسب اختيار النقاط الثلاث. */
+    private String[] extraItems() {
+        if (extra == 2) return Layouts.HAMZA;
+        if (extra == 3) return arabic ? Layouts.DIGITS_AR : Layouts.DIGITS_EN;
+        return Layouts.TASHKEEL;
+    }
 
     private float totalHeight() {
         toolbarH = 44 * dp;
-        stripH = 40 * dp;
+        stripH = 30 * dp;
         tashH = 40 * dp;
         rowH = (tall ? 60 : 53) * dp * scale;
         pad = 6 * dp;
@@ -182,15 +198,23 @@ final class KeyboardView extends View {
         for (int i = 0; i < TOOLS; i++) toolRects[i].set(i * tw, y, (i + 1) * tw, y + toolbarH);
         y += toolbarH;
         stripRect.set(0, y, W, y + stripH);
-        float sw = W / 3f;
-        // الاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره
-        suggRects[0].set(sw, y, 2 * sw, y + stripH);
-        suggRects[1].set(2 * sw, y, W, y + stripH);
-        suggRects[2].set(0, y, sw, y + stripH);
+        float dw = 44 * dp;
+        dotsRect.set(0, y, dw, y + stripH);
+        float sw = (W - dw) / 3f;
+        // الاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره؛ والنقاط الثلاث في أقصى اليسار
+        suggRects[0].set(dw + sw, y, dw + 2 * sw, y + stripH);
+        suggRects[1].set(dw + 2 * sw, y, W, y + stripH);
+        suggRects[2].set(dw, y, dw + sw, y + stripH);
+        float mw = (W - dw) / menuRects.length;
+        for (int i = 0; i < menuRects.length; i++) {
+            float x1 = W - (i + 1) * mw;
+            menuRects[i].set(x1, y, x1 + mw, y + stripH);
+        }
         y += stripH;
         if (showTashkeel()) {
-            float cw = W / tashRects.length;
-            for (int i = 0; i < tashRects.length; i++) {
+            int n = extraItems().length;
+            float cw = W / n;
+            for (int i = 0; i < n; i++) {
                 // من اليمين إلى اليسار كترتيب الحركات المعتاد
                 float x1 = W - (i + 1) * cw;
                 tashRects[i].set(x1, y, x1 + cw, y + tashH);
@@ -410,7 +434,7 @@ final class KeyboardView extends View {
         c.drawRect(0, toolbarH - dp, getWidth(), toolbarH, fill);
         for (int i = 0; i < TOOLS; i++) {
             RectF r = toolRects[i];
-            boolean active = (i == T_TASHKEEL && tashkeel && arabic) || (i == T_MIC && listening)
+            boolean active = (i == T_TASHKEEL && extra == 1 && arabic) || (i == T_MIC && listening)
                     || (i == T_CLIPS && mode == MODE_CLIPS);
             if (i == pressedTool || active) {
                 fill.setColor(Theme.a(th.barIcon, i == pressedTool ? 0x40 : 0x22));
@@ -454,27 +478,48 @@ final class KeyboardView extends View {
                     getWidth() / 2f, baseline(y), text);
             return;
         }
+        // النقاط الثلاث
+        if (pressedSugg == -2 || menuOpen) {
+            fill.setColor(Theme.a(th.accent, menuOpen ? 0x40 : 0x60));
+            c.drawRoundRect(dotsRect.left + 5 * dp, dotsRect.top + 3 * dp, dotsRect.right - 5 * dp, dotsRect.bottom - 3 * dp, 9 * dp, 9 * dp, fill);
+        }
+        fill.setColor(menuOpen ? th.accent : th.textDim);
+        for (int i = -1; i <= 1; i++) c.drawCircle(dotsRect.centerX() + i * 7 * dp, dotsRect.centerY(), 2.3f * dp, fill);
+        if (menuOpen) {
+            for (int i = 0; i < menuRects.length; i++) {
+                RectF r = menuRects[i];
+                boolean on = MENU_EXTRA[i] == extra;
+                fill.setColor(on ? th.accent : (pressedSugg == 10 + i ? Theme.a(th.accent, 0x50) : Theme.a(th.func, 0xE6)));
+                c.drawRoundRect(r.left + 3 * dp, r.top + 3 * dp, r.right - 3 * dp, r.bottom - 3 * dp, 9 * dp, 9 * dp, fill);
+                text.setTypeface(bold);
+                text.setTextSize(13.5f * dp);
+                text.setColor(on ? onColor(th.accent) : th.text);
+                c.drawText(MENU[i], r.centerX(), baseline(r.centerY()), text);
+            }
+            return;
+        }
         for (int i = 0; i < 3 && i < suggestions.size(); i++) {
             RectF r = suggRects[i];
             if (i == pressedSugg) {
                 fill.setColor(Theme.a(th.accent, 0x40));
-                c.drawRoundRect(r.left + 4 * dp, r.top + 4 * dp, r.right - 4 * dp, r.bottom - 4 * dp, 10 * dp, 10 * dp, fill);
+                c.drawRoundRect(r.left + 3 * dp, r.top + 2 * dp, r.right - 3 * dp, r.bottom - 2 * dp, 9 * dp, 9 * dp, fill);
             }
             text.setTypeface(i == 0 ? bold : medium);
-            text.setTextSize(17 * dp);
+            text.setTextSize(16 * dp);
             text.setColor(i == 0 ? th.text : th.textDim);
             String s = TextUtils.ellipsize(suggestions.get(i), text, r.width() - 12 * dp, TextUtils.TruncateAt.END).toString();
             c.drawText(s, r.centerX(), baseline(r.centerY()), text);
         }
         fill.setColor(Theme.a(th.accent, 0x33));
-        for (int i = 1; i < 3; i++) {
-            float x = getWidth() * i / 3f;
-            c.drawRect(x - dp * 0.5f, stripRect.top + 10 * dp, x + dp * 0.5f, stripRect.bottom - 10 * dp, fill);
+        for (int i = 0; i < 3; i++) {
+            float x = i == 0 ? dotsRect.right : suggRects[i == 1 ? 0 : 1].left;
+            c.drawRect(x - dp * 0.5f, stripRect.top + 7 * dp, x + dp * 0.5f, stripRect.bottom - 7 * dp, fill);
         }
     }
 
     private void drawTashkeel(Canvas c) {
-        for (int i = 0; i < tashRects.length; i++) {
+        String[] items = extraItems();
+        for (int i = 0; i < items.length; i++) {
             RectF r = tashRects[i];
             RectF k = new RectF(r.left + 2.5f * dp, r.top + 3 * dp, r.right - 2.5f * dp, r.bottom - 3 * dp);
             fill.setColor(i == pressedTash ? Theme.a(th.accent, 0x66) : Theme.a(th.func, 0xD9));
@@ -482,12 +527,13 @@ final class KeyboardView extends View {
             stroke.setColor(Theme.a(th.border, 0x80));
             stroke.setStrokeWidth(dp);
             c.drawRoundRect(k, 9 * dp, 9 * dp, stroke);
-            String m = Layouts.TASHKEEL[i];
-            String label = "ـ".equals(m) ? "ـــ" : "ـ" + m;
+            String m = items[i];
+            boolean combining = m.length() == 1 && (m.charAt(0) >= '\u064B' && m.charAt(0) <= '\u0655');
+            String label = "\u0640".equals(m) ? "ـــ" : (combining ? "ـ" + m : m);
             text.setTypeface(bold);
-            text.setTextSize(21 * dp);
-            text.setColor(th.mark);
-            c.drawText(label, k.centerX(), baseline(k.centerY()) + 2 * dp, text);
+            text.setTextSize((extra == 1 ? 21 : 19) * dp * ts());
+            text.setColor(extra == 1 ? th.mark : th.text);
+            c.drawText(label, k.centerX(), baseline(k.centerY()) + (extra == 1 ? 2 * dp : 0), text);
         }
     }
 
@@ -864,7 +910,10 @@ final class KeyboardView extends View {
             }
         } else if (y < stripRect.bottom) {
             p.region = 2;
-            pressedSugg = listening ? -1 : indexIn(suggRects, x, y);
+            if (listening) pressedSugg = -1;
+            else if (dotsRect.contains(x, y)) pressedSugg = -2;
+            else if (menuOpen) { int m = indexIn(menuRects, x, y); pressedSugg = m < 0 ? -1 : 10 + m; }
+            else pressedSugg = indexIn(suggRects, x, y);
         } else if (showTashkeel() && y < tashRects[0].bottom) {
             p.region = 3;
             pressedTash = indexIn(tashRects, x, y);
@@ -1006,13 +1055,21 @@ final class KeyboardView extends View {
             } else if (p.region == 2) {
                 if (listening) svc.stopListening();
                 else {
-                    int s = indexIn(suggRects, x, y);
-                    if (s >= 0 && s == pressedSugg && s < suggestions.size()) svc.onSuggestion(suggestions.get(s));
+                    if (pressedSugg == -2 && dotsRect.contains(x, y)) {
+                        menuOpen = !menuOpen;
+                    } else if (menuOpen) {
+                        int m = indexIn(menuRects, x, y);
+                        if (m >= 0 && 10 + m == pressedSugg) { menuOpen = false; svc.setExtra(MENU_EXTRA[m]); }
+                    } else {
+                        int s = indexIn(suggRects, x, y);
+                        if (s >= 0 && s == pressedSugg && s < suggestions.size()) svc.onSuggestion(suggestions.get(s));
+                    }
                 }
                 pressedSugg = -1;
             } else if (p.region == 3) {
                 int t = indexIn(tashRects, x, y);
-                if (t >= 0 && t == pressedTash) svc.onText(Layouts.TASHKEEL[t]);
+                String[] items = extraItems();
+                if (t >= 0 && t == pressedTash && t < items.length) svc.onText(items[t]);
                 pressedTash = -1;
             } else if (p.key != null) {
                 if (p.alts != null) {

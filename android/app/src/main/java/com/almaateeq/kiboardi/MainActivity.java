@@ -132,7 +132,6 @@ public final class MainActivity extends Activity {
         LinearLayout opts = card();
         toggle(opts, "الاهتزاز عند الضغط", null, Prefs.VIBRATE);
         toggle(opts, "صوت الضغط", null, Prefs.SOUND);
-        toggle(opts, "صف التشكيل ظاهر", "تُخفيه وتُظهره أيضًا من زر «حَ» في الشريط", Prefs.TASHKEEL);
         toggle(opts, "تعلّم كلماتي", "تُحفظ على هاتفك فقط، ولا تُحفظ في حقول كلمات المرور", Prefs.LEARN);
         toggle(opts, "سجل الحافظة", "آخر 20 نصًا نسختها، من زر الحافظة في الشريط", Prefs.CLIPS);
         addCard(opts);
@@ -161,6 +160,7 @@ public final class MainActivity extends Activity {
         section("شريط الأدوات");
         TextView help = text("🎤 المايك   ↶ تراجع   ↷ إعادة   ⧉ نسخ (مطوّلًا: قص)   📋 لصق   ⬚ تحديد الكل   🗒 الحافظة   حَ التشكيل   ⚙ الإعدادات   ⌄ اضغطه لطيّ اللوحة وفردها، واسحبه إلى الأعلى أو الأسفل لتكبيرها وتصغيرها\n"
                 + "زر اللغة بجوار المسافة مكتوب عليه EN أو عربي. "
+                + "والنقاط الثلاث ⋯ في شريط الكلمات تختار ما يظهر فوق الحروف: الحركات، أو الهمزات (أ إ آ ء ئ ؤ ٱ)، أو الأرقام، أو بلا شريط. "
                 + "اسحب إصبعك على المسافة لتحريك المؤشر، واضغط عليها مطوّلًا لتبديل لوحة المفاتيح. "
                 + "واضغط مطوّلًا على الحرف لترى أشكاله: ا ← أ إ آ، وي ← ئ ى، ول ← لا.", 14, medium, 0xD9FFF3DC);
         help.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);

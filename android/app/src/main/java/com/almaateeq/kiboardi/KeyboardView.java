@@ -73,6 +73,8 @@ final class KeyboardView extends View {
     private String status;
     private long statusAt;
     int emojiCat, emojiPage, clipPage;
+    float scale = 1f;
+    static final float MIN_SCALE = 0.7f, MAX_SCALE = 1.4f;
 
     private List<List<Key>> rows = new ArrayList<>();
     private final RectF[] toolRects = new RectF[TOOLS];
@@ -88,7 +90,8 @@ final class KeyboardView extends View {
     private static final class Ptr {
         int region; // 0 مفاتيح، 1 أدوات، 2 اقتراحات، 3 تشكيل
         Key key;
-        float downX, downY, lastX;
+        float downX, downY, lastX, rawDownY, startScale;
+        boolean resizing;
         boolean longFired, moved;
         String[] alts;
         RectF[] altRects;
@@ -144,7 +147,7 @@ final class KeyboardView extends View {
         toolbarH = 44 * dp;
         stripH = 40 * dp;
         tashH = 40 * dp;
-        rowH = (tall ? 60 : 53) * dp;
+        rowH = (tall ? 60 : 53) * dp * scale;
         pad = 6 * dp;
         if (folded) return toolbarH + bottomInset;
         return toolbarH + stripH + (showTashkeel() ? tashH : 0) + 4 * rowH + pad + bottomInset;
@@ -578,7 +581,7 @@ final class KeyboardView extends View {
         text.setTypeface(letter ? bold : medium);
         boolean emoji = k.code == Layouts.EMOJI || k.code == Layouts.CAT;
         if (emoji) text.setTypeface(Typeface.DEFAULT);
-        float size = letter ? (label.length() > 1 ? 15 : 19) : (emoji ? 19 : 14);
+        float size = (letter ? (label.length() > 1 ? 15 : 19) : (emoji ? 19 : 14)) * ts();
         if (k.code == Layouts.CLEAR) size = 14;
         text.setTextSize(size * dp);
         text.setColor(emoji ? Color.WHITE : (k.code == Layouts.CAT && k.arg == emojiCat ? th.accent : col));
@@ -605,7 +608,7 @@ final class KeyboardView extends View {
         c.drawRoundRect(b, 12 * dp, 12 * dp, stroke);
         String label = shift > 0 && !arabic ? k.label.toUpperCase() : k.label;
         text.setTypeface(bold);
-        text.setTextSize(28 * dp);
+        text.setTextSize(28 * dp * ts());
         text.setColor(th.text);
         c.drawText(label, b.centerX(), baseline(b.centerY()), text);
     }
@@ -629,7 +632,7 @@ final class KeyboardView extends View {
             }
             String s = shift > 0 && !arabic ? p.alts[i].toUpperCase() : p.alts[i];
             text.setTypeface(bold);
-            text.setTextSize((s.length() > 1 ? 17 : 21) * dp);
+            text.setTextSize((s.length() > 1 ? 17 : 21) * dp * ts());
             text.setColor(i == p.altSel ? onColor(th.accent) : th.text);
             c.drawText(s, r.centerX(), baseline(r.centerY()), text);
         }
@@ -718,10 +721,13 @@ final class KeyboardView extends View {
                 c.drawRoundRect(8, 9, 16, 15, 1.5f, 1.5f, icon);
                 break;
             case T_FOLD:
-                // سهم يطوي اللوحة إلى شريط الأدوات ويفردها
+                // سهم الطي والفرد، وفوقه وتحته خطا مقبض يدلان على السحب
                 if (folded) { c.drawLine(6, 15, 12, 9, icon); c.drawLine(12, 9, 18, 15, icon); }
-                else { c.drawLine(6, 9, 12, 15, icon); c.drawLine(12, 15, 18, 9, icon); }
-                c.drawLine(5, 20.5f, 19, 20.5f, icon);
+                else {
+                    c.drawLine(6, 10, 12, 16, icon); c.drawLine(12, 16, 18, 10, icon);
+                    c.drawLine(8, 4, 16, 4, icon);
+                }
+                c.drawLine(8, 21, 16, 21, icon);
                 break;
             case T_SETTINGS:
                 c.drawCircle(12, 12, 3, icon);
@@ -807,10 +813,10 @@ final class KeyboardView extends View {
         switch (act) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN:
-                down(e.getPointerId(idx), e.getX(idx), e.getY(idx));
+                down(e.getPointerId(idx), e.getX(idx), e.getY(idx), rawY(e, idx));
                 break;
             case MotionEvent.ACTION_MOVE:
-                for (int i = 0; i < e.getPointerCount(); i++) move(e.getPointerId(i), e.getX(i), e.getY(i));
+                for (int i = 0; i < e.getPointerCount(); i++) move(e.getPointerId(i), e.getX(i), e.getY(i), rawY(e, i));
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
@@ -824,7 +830,14 @@ final class KeyboardView extends View {
         return true;
     }
 
-    private void down(int id, float x, float y) {
+    private static float rawY(MotionEvent e, int i) {
+        return Build.VERSION.SDK_INT >= 29 ? e.getRawY(i) : e.getRawY();
+    }
+
+    /** حجم الحروف يتبع ارتفاع اللوحة بدرجة أخف. */
+    private float ts() { return 0.6f + 0.4f * scale; }
+
+    private void down(int id, float x, float y, float rawY) {
         // لمسة جديدة تُنهي المفتاح السابق فورًا، فتبقى الكتابة السريعة بإصبعين صحيحة
         for (int i = ptrs.size() - 1; i >= 0; i--) {
             Ptr o = ptrs.valueAt(i);
@@ -843,6 +856,8 @@ final class KeyboardView extends View {
             p.region = 1;
             pressedTool = indexIn(toolRects, x, y);
             svc.feedback(this);
+            p.rawDownY = rawY;
+            p.startScale = scale;
             if (pressedTool == T_COPY) {
                 p.longRun = () -> { p.longFired = true; svc.onTool(T_COPY, true); pressedTool = -1; invalidate(); };
                 h.postDelayed(p.longRun, 450);
@@ -912,9 +927,26 @@ final class KeyboardView extends View {
         invalidate();
     }
 
-    private void move(int id, float x, float y) {
+    private void move(int id, float x, float y, float rawY) {
         Ptr p = ptrs.get(id);
         if (p == null) return;
+        if (p.region == 1 && pressedTool == T_FOLD && !folded) {
+            // سحب السهم: إلى الأعلى تكبر اللوحة وحروفها، وإلى الأسفل تصغر
+            float dy = rawY - p.rawDownY;
+            if (!p.resizing && Math.abs(dy) > 10 * dp) p.resizing = true;
+            if (p.resizing) {
+                float base = 53 * dp * (tall ? 60f / 53f : 1f);
+                float ns = Math.max(MIN_SCALE, Math.min(MAX_SCALE, p.startScale - dy / (4 * base)));
+                if (Math.abs(ns - scale) > 0.005f) {
+                    scale = ns;
+                    status = "الارتفاع " + Math.round(scale * 100) + "٪";
+                    statusAt = SystemClock.uptimeMillis();
+                    requestLayout();
+                    invalidate();
+                }
+            }
+            return;
+        }
         if (p.region == 1) {
             int t = indexIn(toolRects, x, y);
             if (t != pressedTool && pressedTool != -1) { pressedTool = -1; cancelLong(p); invalidate(); }
@@ -965,7 +997,9 @@ final class KeyboardView extends View {
         cancelLong(p);
         if (p.repeatRun != null) h.removeCallbacks(p.repeatRun);
         if (!cancel) {
-            if (p.region == 1) {
+            if (p.region == 1 && p.resizing) {
+                svc.saveScale(scale);
+            } else if (p.region == 1) {
                 int t = indexIn(toolRects, x, y);
                 if (t >= 0 && t == pressedTool && !p.longFired) svc.onTool(t, false);
                 pressedTool = -1;

@@ -135,8 +135,13 @@ public final class MainActivity extends Activity {
         toggle(opts, "صف التشكيل ظاهر", "تُخفيه وتُظهره أيضًا من زر «حَ» في الشريط", Prefs.TASHKEEL);
         toggle(opts, "تعلّم كلماتي", "تُحفظ على هاتفك فقط، ولا تُحفظ في حقول كلمات المرور", Prefs.LEARN);
         toggle(opts, "سجل الحافظة", "آخر 20 نصًا نسختها، من زر الحافظة في الشريط", Prefs.CLIPS);
-        toggle(opts, "مفاتيح أكبر", null, Prefs.TALL);
         addCard(opts);
+        TextView resetH = button("أعد ارتفاع اللوحة إلى أصله", 0xFF3D2C1B, CREAM);
+        resetH.setOnClickListener(v -> {
+            Prefs.of(this).edit().putFloat("scale", 1f).putBoolean(Prefs.TALL, false).apply();
+            Toast.makeText(this, "عاد الارتفاع إلى أصله", Toast.LENGTH_SHORT).show();
+        });
+        add(resetH);
 
         section("جرّب الكتابة");
         EditText test = new EditText(this);
@@ -154,7 +159,7 @@ public final class MainActivity extends Activity {
         addCard(test);
 
         section("شريط الأدوات");
-        TextView help = text("🎤 المايك   ↶ تراجع   ↷ إعادة   ⧉ نسخ (مطوّلًا: قص)   📋 لصق   ⬚ تحديد الكل   🗒 الحافظة   حَ التشكيل   ⚙ الإعدادات   ⌄ طيّ اللوحة وفردها\n"
+        TextView help = text("🎤 المايك   ↶ تراجع   ↷ إعادة   ⧉ نسخ (مطوّلًا: قص)   📋 لصق   ⬚ تحديد الكل   🗒 الحافظة   حَ التشكيل   ⚙ الإعدادات   ⌄ اضغطه لطيّ اللوحة وفردها، واسحبه إلى الأعلى أو الأسفل لتكبيرها وتصغيرها\n"
                 + "زر اللغة بجوار المسافة مكتوب عليه EN أو عربي. "
                 + "اسحب إصبعك على المسافة لتحريك المؤشر، واضغط عليها مطوّلًا لتبديل لوحة المفاتيح. "
                 + "واضغط مطوّلًا على الحرف لترى أشكاله: ا ← أ إ آ، وي ← ئ ى، ول ← لا.", 14, medium, 0xD9FFF3DC);

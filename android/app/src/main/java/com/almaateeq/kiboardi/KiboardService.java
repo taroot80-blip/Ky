@@ -105,6 +105,7 @@ public final class KiboardService extends InputMethodService {
         view.arabic = Prefs.arabic(this);
         view.tashkeel = Prefs.get(this, Prefs.TASHKEEL);
         view.tall = Prefs.get(this, Prefs.TALL);
+        view.scale = Prefs.of(this).getFloat("scale", 1f);
         view.symbols = false;
         view.moreSymbols = false;
         view.mode = KeyboardView.MODE_KEYS;
@@ -171,12 +172,7 @@ public final class KiboardService extends InputMethodService {
                 refreshSuggestions();
                 return;
             case Layouts.LANG:
-                view.arabic = !view.arabic;
-                Prefs.setArabic(this, view.arabic);
-                view.shift = 0;
-                view.rebuild();
-                updateShift();
-                refreshSuggestions();
+                setLanguage(!view.arabic, true);
                 return;
             case Layouts.EMOJI: view.openMode(KeyboardView.MODE_EMOJI); return;
             case Layouts.CLEAR:
@@ -265,6 +261,48 @@ public final class KiboardService extends InputMethodService {
 
     void moveCursor(int dir) {
         sendDownUpKeyEvents(dir > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT);
+    }
+
+    void saveScale(float s) { Prefs.of(this).edit().putFloat("scale", s).apply(); }
+
+    /** زر اللغة في أسفل الشاشة (من أندرويد) يبدّل بين عربي وإنجليزي داخل كيبوردي نفسه. */
+    @Override
+    protected void onCurrentInputMethodSubtypeChanged(InputMethodSubtype st) {
+        super.onCurrentInputMethodSubtypeChanged(st);
+        if (view == null || st == null) return;
+        String tag = st.getLanguageTag();
+        if (tag == null || tag.isEmpty()) tag = st.getLocale();
+        boolean ar = tag == null || !tag.startsWith("en");
+        if (ar != view.arabic) setLanguage(ar, false);
+    }
+
+    private void setLanguage(boolean ar, boolean syncSystem) {
+        view.arabic = ar;
+        Prefs.setArabic(this, ar);
+        view.shift = 0;
+        view.rebuild();
+        updateShift();
+        refreshSuggestions();
+        if (syncSystem) syncSubtype(ar);
+    }
+
+    /** يجعل لغة أندرويد المعروضة توافق لغة اللوحة، فلا يقفز زر النظام إلى لوحة أخرى قبل وقته. */
+    private void syncSubtype(boolean ar) {
+        try {
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm == null) return;
+            for (InputMethodInfo info : imm.getEnabledInputMethodList()) {
+                if (!info.getPackageName().equals(getPackageName())) continue;
+                for (int i = 0; i < info.getSubtypeCount(); i++) {
+                    InputMethodSubtype st = info.getSubtypeAt(i);
+                    String tag = st.getLanguageTag();
+                    if (tag == null || tag.isEmpty()) tag = st.getLocale();
+                    boolean isEn = tag != null && tag.startsWith("en");
+                    if (isEn != ar) { switchInputMethod(info.getId(), st); return; }
+                }
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     void onLongSpace() {

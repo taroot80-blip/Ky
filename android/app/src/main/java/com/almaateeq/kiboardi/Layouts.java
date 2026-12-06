@@ -61,10 +61,10 @@ final class Layouts {
         rows.add(c);
         List<Key> s = new ArrayList<>();
         s.add(f("?123", SYM, 1.5f));
-        s.add(f("", LANG, 1f));
+        s.add(f("", LANG, 1.5f));
         s.add(f("😊", EMOJI, 1f));
         s.add(k("،", "؛", "؟", "!", ",", ":", "\""));
-        s.add(f("العربية", SPACE, 4f));
+        s.add(f("العربية", SPACE, 3.5f));
         s.add(k(".", "؟", "!", "…", ":", "'", "\"", "-"));
         s.add(f("", ENTER, 1.5f));
         rows.add(s);
@@ -107,9 +107,9 @@ final class Layouts {
         rows.add(c);
         List<Key> s = new ArrayList<>();
         s.add(f("?123", SYM, 1.5f));
-        s.add(f("", LANG, 1f));
+        s.add(f("", LANG, 1.5f));
         s.add(f("😊", EMOJI, 1f));
-        s.add(f("English", SPACE, 4f));
+        s.add(f("English", SPACE, 3.5f));
         s.add(k(".", ",", "?", "!", "'", "\"", ":", ";", "-"));
         s.add(f("", ENTER, 1.5f));
         rows.add(s);
@@ -141,9 +141,9 @@ final class Layouts {
         rows.add(c);
         List<Key> s = new ArrayList<>();
         s.add(f(arabic ? "أبج" : "ABC", ABC, 1.5f));
-        s.add(f("", LANG, 1f));
+        s.add(f("", LANG, 1.5f));
         s.add(k(arabic ? "،" : ",", "<", ">", "_"));
-        s.add(f(arabic ? "العربية" : "English", SPACE, 4f));
+        s.add(f(arabic ? "العربية" : "English", SPACE, 3.5f));
         s.add(k(".", "…", "?", "!"));
         s.add(f("", ENTER, 1.5f));
         rows.add(s);

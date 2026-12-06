@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
     private LinearLayout root;
     private TextView[] stepState = new TextView[3];
     private int animIndex;
+    private final Swatch[] swatches = new Swatch[4];
     private final PathInterpolator easeOut = new PathInterpolator(0.23f, 1f, 0.32f, 1f);
 
     @Override
@@ -106,6 +107,27 @@ public final class MainActivity extends Activity {
         step(2, "اسمح بالمايك", "للكتابة بالصوت بالعربية والإنجليزية. تمر عبر خدمة Google للتعرف على الكلام وتحتاج إنترنت.",
                 "اسمح بالمايك", v -> askMic());
 
+        section("الشكل");
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        for (int r = 0; r < 2; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 2; c++) {
+                Swatch sw = new Swatch(this, Theme.ALL[r * 2 + c]);
+                swatches[r * 2 + c] = sw;
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, (int) (118 * dp), 1f);
+                int m = (int) (5 * dp);
+                lp.setMargins(m, m, m, m);
+                row.addView(sw, lp);
+            }
+            grid.addView(row);
+        }
+        addCard(grid);
+        LinearLayout autoCard = card();
+        toggle(autoCard, "ليلي ونهاري تلقائيًا", "يتبدّل الشكل المختار بين الليلي والنهاري مع وضع الهاتف", Prefs.AUTO_NIGHT);
+        addCard(autoCard);
+
         section("الخيارات");
         LinearLayout opts = card();
         toggle(opts, "الاهتزاز عند الضغط", null, Prefs.VIBRATE);
@@ -132,7 +154,8 @@ public final class MainActivity extends Activity {
         addCard(test);
 
         section("شريط الأدوات");
-        TextView help = text("🎤 المايك   ↶ تراجع   ↷ إعادة   ⧉ نسخ (مطوّلًا: قص)   📋 لصق   ⬚ تحديد الكل   🗒 الحافظة   حَ التشكيل   ⚙ الإعدادات\n"
+        TextView help = text("🎤 المايك   ↶ تراجع   ↷ إعادة   ⧉ نسخ (مطوّلًا: قص)   📋 لصق   ⬚ تحديد الكل   🗒 الحافظة   حَ التشكيل   ⚙ الإعدادات   ⌄ طيّ اللوحة وفردها\n"
+                + "زر اللغة بجوار المسافة مكتوب عليه EN أو عربي. "
                 + "اسحب إصبعك على المسافة لتحريك المؤشر، واضغط عليها مطوّلًا لتبديل لوحة المفاتيح. "
                 + "واضغط مطوّلًا على الحرف لترى أشكاله: ا ← أ إ آ، وي ← ئ ى، ول ← لا.", 14, medium, 0xD9FFF3DC);
         help.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
@@ -315,6 +338,76 @@ public final class MainActivity extends Activity {
         v.setScaleY(0.97f);
         v.animate().alpha(1f).translationY(0).scaleX(1f).scaleY(1f)
                 .setStartDelay(60L * animIndex++).setDuration(420).setInterpolator(easeOut).start();
+    }
+
+    /** بطاقة معاينة لشكل اللوحة: الخلفية والشريط ومفاتيح مصغرة. */
+    private final class Swatch extends View {
+        private final Theme t;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF r = new android.graphics.RectF();
+
+        Swatch(Context c, Theme t) {
+            super(c);
+            this.t = t;
+            setOnClickListener(v -> {
+                Prefs.of(MainActivity.this).edit().putString("theme", t.id).apply();
+                for (Swatch s : swatches) if (s != null) s.invalidate();
+                v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90)
+                        .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(easeOut).start()).start();
+            });
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), rad = 14 * dp;
+            boolean sel = t.id.equals(Prefs.of(MainActivity.this).getString("theme", Theme.GOLD_NIGHT.id));
+            r.set(0, 0, w, h);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new LinearGradient(0, 0, 0, h, new int[]{t.bg1, t.bg2, t.bg3}, null, Shader.TileMode.CLAMP));
+            c.drawRoundRect(r, rad, rad, p);
+            p.setShader(null);
+            c.save();
+            android.graphics.Path clip = new android.graphics.Path();
+            clip.addRoundRect(r, rad, rad, android.graphics.Path.Direction.CW);
+            c.clipPath(clip);
+            p.setShader(new LinearGradient(0, 0, 0, 22 * dp, t.bar1, t.bar2, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, 22 * dp, p);
+            p.setShader(null);
+            c.restore();
+            p.setColor(t.barIcon);
+            for (int i = 0; i < 5; i++) c.drawCircle(w * (i + 1) / 6f, 11 * dp, 2.6f * dp, p);
+            float kw = (w - 16 * dp) / 6f, kh = 16 * dp, y0 = 32 * dp;
+            for (int row = 0; row < 2; row++) {
+                for (int i = 0; i < 6; i++) {
+                    float x = 8 * dp + i * kw;
+                    float y = y0 + row * (kh + 5 * dp);
+                    boolean enter = row == 1 && i == 5;
+                    p.setColor(t.shadow);
+                    c.drawRoundRect(x + 2 * dp, y + 1.5f * dp, x + kw - 2 * dp, y + kh + 1.5f * dp, 4 * dp, 4 * dp, p);
+                    p.setColor(enter ? t.enter : (row == 1 && i == 0 ? t.keyOn : t.key));
+                    c.drawRoundRect(x + 2 * dp, y, x + kw - 2 * dp, y + kh, 4 * dp, 4 * dp, p);
+                }
+            }
+            p.setTypeface(bold);
+            p.setTextSize(14 * dp);
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setColor(t.text);
+            c.drawText(t.name, w / 2, h - 12 * dp, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(sel ? 3 * dp : dp);
+            p.setColor(sel ? GOLD : 0x40FFF3DC);
+            r.inset(p.getStrokeWidth() / 2, p.getStrokeWidth() / 2);
+            c.drawRoundRect(r, rad, rad, p);
+            if (sel) {
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(w - 16 * dp, h - 17 * dp, 9 * dp, p);
+                p.setColor(INK);
+                p.setStrokeWidth(2 * dp);
+                p.setStyle(Paint.Style.STROKE);
+                c.drawLine(w - 20 * dp, h - 17 * dp, w - 17 * dp, h - 14 * dp, p);
+                c.drawLine(w - 17 * dp, h - 14 * dp, w - 12 * dp, h - 20 * dp, p);
+            }
+        }
     }
 
     /** خط ليزر ذهبي يعبر تحت العنوان كل بضع ثوانٍ. */

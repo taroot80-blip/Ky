@@ -108,6 +108,8 @@ public final class KiboardService extends InputMethodService {
         view.symbols = false;
         view.moreSymbols = false;
         view.mode = KeyboardView.MODE_KEYS;
+        view.setTheme(Theme.current(this));
+        if (!restarting) view.folded = false;
         view.enterLabel = enterLabel(info);
         view.rebuild();
         updateShift();
@@ -395,6 +397,9 @@ public final class KiboardService extends InputMethodService {
                 view.tashkeel = !view.tashkeel;
                 Prefs.set(this, Prefs.TASHKEEL, view.tashkeel);
                 view.rebuild();
+                return;
+            case KeyboardView.T_FOLD:
+                view.toggleFold();
                 return;
             case KeyboardView.T_SETTINGS:
                 Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

@@ -34,12 +34,25 @@ import java.util.List;
 final class KeyboardView extends View {
     static final int MODE_KEYS = 0, MODE_EMOJI = 1, MODE_CLIPS = 2;
     static final int T_MIC = 0, T_UNDO = 1, T_REDO = 2, T_COPY = 3, T_PASTE = 4, T_SELECT = 5,
-            T_CLIPS = 6, T_TASHKEEL = 7, T_SETTINGS = 8, TOOLS = 9;
+            T_CLIPS = 6, T_TASHKEEL = 7, T_SETTINGS = 8, T_FOLD = 9, TOOLS = 10;
     static final int CLIP = -14;
 
     // الألوان: البصمة الداكنة الدافئة مع الذهبي
-    private static final int GOLD = 0xFFF2B632, CREAM = 0xFFFFF3DC, INK = 0xFF1A120B,
-            KEY = 0xFF2A1D12, FUNC = 0xFF3D2C1B, BAR = 0xD9140E09;
+    Theme th = Theme.GOLD_NIGHT;
+
+    /** لون النص فوق لون معيّن: داكن على الفاتح، وأبيض على الداكن. */
+    private static int onColor(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? 0xFF1A120B : 0xFFFFFFFF;
+    }
+
+    /** الأيقونة المفعّلة في الشريط: ذهبي يظهر على الشريطين الداكن والأخضر. */
+    private int barActive() { return th.id.startsWith("tasweeq") ? 0xFFE7C27A : th.accent; }
+
+    private static int blend(int a, int b) {
+        return 0xFF000000 | ((((a >> 16) & 255) + ((b >> 16) & 255)) / 2 << 16)
+                | ((((a >> 8) & 255) + ((b >> 8) & 255)) / 2 << 8) | (((a & 255) + (b & 255)) / 2);
+    }
 
     private final KiboardService svc;
     private final float dp;
@@ -52,7 +65,7 @@ final class KeyboardView extends View {
 
     // الحالة
     int mode = MODE_KEYS;
-    boolean arabic = true, symbols, moreSymbols, tashkeel = true, tall, listening, numericOnly;
+    boolean arabic = true, symbols, moreSymbols, tashkeel = true, tall, listening, numericOnly, folded;
     int shift; // 0 بلا، 1 حرف واحد، 2 تثبيت
     String enterLabel; // null يعني سهم السطر الجديد
     String micText = "";
@@ -133,6 +146,7 @@ final class KeyboardView extends View {
         tashH = 40 * dp;
         rowH = (tall ? 60 : 53) * dp;
         pad = 6 * dp;
+        if (folded) return toolbarH + bottomInset;
         return toolbarH + stripH + (showTashkeel() ? tashH : 0) + 4 * rowH + pad + bottomInset;
     }
 
@@ -271,6 +285,20 @@ final class KeyboardView extends View {
 
     // ———————————————————— ما يغيّره الخادم ————————————————————
 
+    void setTheme(Theme t) {
+        if (t == th) return;
+        th = t;
+        bg = null;
+        invalidate();
+    }
+
+    void toggleFold() {
+        folded = !folded;
+        resetTouches();
+        requestLayout();
+        invalidate();
+    }
+
     void setSuggestions(List<String> s) { suggestions = s; invalidate(); }
 
     void flash(String msg) {
@@ -301,13 +329,13 @@ final class KeyboardView extends View {
         Canvas c = new Canvas(bg);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setShader(new LinearGradient(0, 0, 0, getHeight(),
-                new int[]{0xFF2A1D12, 0xFF1A120B, 0xFF0B0805}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                new int[]{th.bg1, th.bg2, th.bg3}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, getWidth(), getHeight(), p);
         // نقش هندسي خافت: نجمة ثمانية من مربعين متقاطعين
         p.setShader(null);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(dp);
-        p.setColor(Color.argb(16, 242, 182, 50));
+        p.setColor(th.pattern);
         float cell = 56 * dp, s = cell * 0.3f;
         for (float y = cell / 2; y < getHeight() + cell; y += cell) {
             for (float x = cell / 2; x < getWidth() + cell; x += cell) {
@@ -329,6 +357,7 @@ final class KeyboardView extends View {
         boolean animating = false;
 
         drawToolbar(c);
+        if (folded) { if (introT < 1f) postInvalidateOnAnimation(); return; }
         drawStrip(c, now);
         if (listening) animating = true;
         if (showTashkeel()) drawTashkeel(c);
@@ -342,7 +371,7 @@ final class KeyboardView extends View {
         if (mode == MODE_CLIPS && svc.clips().all().isEmpty()) {
             text.setTypeface(medium);
             text.setTextSize(16 * dp);
-            text.setColor(0xB3FFF3DC);
+            text.setColor(th.textDim);
             c.drawText("انسخ نصًا وسيظهر هنا لتلصقه متى شئت", keysRect.centerX(), keysRect.top + rowH * 1.6f, text);
         }
         c.restoreToCount(save);
@@ -360,31 +389,31 @@ final class KeyboardView extends View {
             float x = W * (1f - introT);
             Paint l = new Paint(Paint.ANTI_ALIAS_FLAG);
             l.setShader(new LinearGradient(x - W * 0.35f, 0, x + 40 * dp, 0,
-                    new int[]{0x00F2B632, 0xFFF2B632, 0xFFFFF3DC}, new float[]{0f, 0.85f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{Theme.a(th.accent, 0), th.accent, th.dark ? 0xFFFFF3DC : th.accent}, new float[]{0f, 0.85f, 1f}, Shader.TileMode.CLAMP));
             l.setStrokeWidth(2.5f * dp);
             c.drawLine(Math.max(0, x - W * 0.35f), dp, Math.min(W, x + 40 * dp), dp, l);
             l.setShader(null);
-            l.setColor(Color.argb((int) (120 * (1 - introT)), 242, 182, 50));
+            l.setColor(Theme.a(th.accent, (int) (120 * (1 - introT))));
             c.drawCircle(x + 40 * dp, dp * 1.5f, 5 * dp, l);
         }
         if (animating) postInvalidateOnAnimation();
     }
 
     private void drawToolbar(Canvas c) {
-        fill.setShader(null);
-        fill.setColor(BAR);
+        fill.setShader(new LinearGradient(0, 0, 0, toolbarH, th.bar1, th.bar2, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, getWidth(), toolbarH, fill);
-        fill.setColor(0x33F2B632);
+        fill.setShader(null);
+        fill.setColor(Theme.a(th.accent, 0x40));
         c.drawRect(0, toolbarH - dp, getWidth(), toolbarH, fill);
         for (int i = 0; i < TOOLS; i++) {
             RectF r = toolRects[i];
             boolean active = (i == T_TASHKEEL && tashkeel && arabic) || (i == T_MIC && listening)
                     || (i == T_CLIPS && mode == MODE_CLIPS);
             if (i == pressedTool || active) {
-                fill.setColor(i == pressedTool ? 0x55F2B632 : 0x2EF2B632);
+                fill.setColor(Theme.a(th.barIcon, i == pressedTool ? 0x40 : 0x22));
                 c.drawCircle(r.centerX(), r.centerY(), Math.min(r.width(), r.height()) * 0.42f, fill);
             }
-            int col = i == T_MIC ? GOLD : (active ? GOLD : CREAM);
+            int col = i == T_MIC || active ? barActive() : th.barIcon;
             drawToolIcon(c, i, r.centerX(), r.centerY(), 22 * dp, col);
         }
     }
@@ -395,13 +424,13 @@ final class KeyboardView extends View {
             float t = (now % 1200) / 1200f;
             float pulse = (float) (0.5 + 0.5 * Math.sin(t * Math.PI * 2));
             float cx = getWidth() - 26 * dp;
-            fill.setColor(Color.argb((int) (90 * (1 - t)), 242, 182, 50));
+            fill.setColor(Theme.a(th.accent, (int) (90 * (1 - t))));
             c.drawCircle(cx, y, 7 * dp + 12 * dp * t, fill);
-            fill.setColor(GOLD);
+            fill.setColor(th.accent);
             c.drawCircle(cx, y, (5 + 2 * pulse) * dp, fill);
             text.setTypeface(medium);
             text.setTextSize(15 * dp);
-            text.setColor(CREAM);
+            text.setColor(th.text);
             String s = micText.isEmpty() ? "تكلّم الآن… والمس هنا للإيقاف" : micText;
             s = TextUtils.ellipsize(s, text, getWidth() - 70 * dp, TextUtils.TruncateAt.START).toString();
             c.drawText(s, getWidth() / 2f, baseline(y), text);
@@ -410,14 +439,14 @@ final class KeyboardView extends View {
         if (status != null && now - statusAt < 1600) {
             text.setTypeface(bold);
             text.setTextSize(15 * dp);
-            text.setColor(GOLD);
+            text.setColor(th.accent);
             c.drawText(status, getWidth() / 2f, baseline(y), text);
             return;
         }
         if (mode == MODE_EMOJI || mode == MODE_CLIPS) {
             text.setTypeface(medium);
             text.setTextSize(14 * dp);
-            text.setColor(0xB3FFF3DC);
+            text.setColor(th.textDim);
             c.drawText(mode == MODE_CLIPS ? "الحافظة: المس النص للصقه، واضغط مطوّلًا لحذفه" : "الوجوه والرموز",
                     getWidth() / 2f, baseline(y), text);
             return;
@@ -425,16 +454,16 @@ final class KeyboardView extends View {
         for (int i = 0; i < 3 && i < suggestions.size(); i++) {
             RectF r = suggRects[i];
             if (i == pressedSugg) {
-                fill.setColor(0x40F2B632);
+                fill.setColor(Theme.a(th.accent, 0x40));
                 c.drawRoundRect(r.left + 4 * dp, r.top + 4 * dp, r.right - 4 * dp, r.bottom - 4 * dp, 10 * dp, 10 * dp, fill);
             }
             text.setTypeface(i == 0 ? bold : medium);
             text.setTextSize(17 * dp);
-            text.setColor(i == 0 ? CREAM : 0xCCFFF3DC);
+            text.setColor(i == 0 ? th.text : th.textDim);
             String s = TextUtils.ellipsize(suggestions.get(i), text, r.width() - 12 * dp, TextUtils.TruncateAt.END).toString();
             c.drawText(s, r.centerX(), baseline(r.centerY()), text);
         }
-        fill.setColor(0x26F2B632);
+        fill.setColor(Theme.a(th.accent, 0x33));
         for (int i = 1; i < 3; i++) {
             float x = getWidth() * i / 3f;
             c.drawRect(x - dp * 0.5f, stripRect.top + 10 * dp, x + dp * 0.5f, stripRect.bottom - 10 * dp, fill);
@@ -445,16 +474,16 @@ final class KeyboardView extends View {
         for (int i = 0; i < tashRects.length; i++) {
             RectF r = tashRects[i];
             RectF k = new RectF(r.left + 2.5f * dp, r.top + 3 * dp, r.right - 2.5f * dp, r.bottom - 3 * dp);
-            fill.setColor(i == pressedTash ? 0x66F2B632 : 0x8C3D2C1B);
+            fill.setColor(i == pressedTash ? Theme.a(th.accent, 0x66) : Theme.a(th.func, 0xD9));
             c.drawRoundRect(k, 9 * dp, 9 * dp, fill);
-            stroke.setColor(0x40F2B632);
+            stroke.setColor(Theme.a(th.border, 0x80));
             stroke.setStrokeWidth(dp);
             c.drawRoundRect(k, 9 * dp, 9 * dp, stroke);
             String m = Layouts.TASHKEEL[i];
             String label = "ـ".equals(m) ? "ـــ" : "ـ" + m;
             text.setTypeface(bold);
-            text.setTextSize(24 * dp);
-            text.setColor(GOLD);
+            text.setTextSize(21 * dp);
+            text.setColor(th.mark);
             c.drawText(label, k.centerX(), baseline(k.centerY()) + 2 * dp, text);
         }
     }
@@ -470,25 +499,26 @@ final class KeyboardView extends View {
             boolean enter = k.code == Layouts.ENTER;
             boolean func = k.code < 0 && k.code != Layouts.SPACE && !enter;
             float lift = k.down ? 0.6f * dp : 2f * dp;
-            fill.setColor(0xA6000000);
+            fill.setColor(th.shadow);
             c.drawRoundRect(r.left, r.top + lift, r.right, r.bottom + lift, rad, rad, fill);
-            int base = enter ? GOLD : (func ? FUNC : KEY);
-            if (k.code == Layouts.CAT && k.arg == emojiCat) base = 0xFF5A4220;
-            if (k.code == Layouts.SHIFT && shift > 0) base = 0xFF5A4220;
+            int base = enter ? th.enter : (func ? th.func : th.key);
+            if (k.code == Layouts.CAT && k.arg == emojiCat) base = th.keyOn;
+            if (k.code == Layouts.SHIFT && shift > 0) base = th.keyOn;
+            if (k.code == Layouts.LANG) base = th.keyOn;
             fill.setColor(base);
             float dy = k.down ? 1.2f * dp : 0;
             c.drawRoundRect(r.left, r.top + dy, r.right, r.bottom + dy, rad, rad, fill);
             if (glow > 0 && !enter) {
-                fill.setColor(Color.argb((int) (80 * glow), 242, 182, 50));
+                fill.setColor(Theme.a(th.accent, (int) (70 * glow)));
                 c.drawRoundRect(r.left, r.top + dy, r.right, r.bottom + dy, rad, rad, fill);
             }
             stroke.setStrokeWidth(dp);
-            stroke.setColor(Color.argb((int) (60 + 150 * glow), 242, 182, 50));
+            stroke.setColor(Theme.a(k.code == Layouts.LANG ? th.accent : th.border, (int) (90 + 150 * glow)));
             c.drawRoundRect(r.left + dp * 0.5f, r.top + dy + dp * 0.5f, r.right - dp * 0.5f, r.bottom + dy - dp * 0.5f, rad, rad, stroke);
             drawKeyFace(c, k, dy, enter);
         } else if (emojiCell) {
             if (glow > 0) {
-                fill.setColor(Color.argb((int) (70 * glow), 242, 182, 50));
+                fill.setColor(Theme.a(th.accent, (int) (70 * glow)));
                 c.drawRoundRect(r, rad, rad, fill);
             }
             text.setTypeface(Typeface.DEFAULT);
@@ -498,7 +528,7 @@ final class KeyboardView extends View {
         } else {
             text.setTypeface(medium);
             text.setTextSize(14 * dp);
-            text.setColor(0xCCFFF3DC);
+            text.setColor(th.textDim);
             c.drawText(k.label, r.centerX(), baseline(r.centerY()), text);
         }
         return glow > 0 && !k.down;
@@ -507,11 +537,18 @@ final class KeyboardView extends View {
     private void drawKeyFace(Canvas c, Key k, float dy, boolean enter) {
         RectF r = k.r;
         float cx = r.centerX(), cy = r.centerY() + dy;
-        int col = enter ? INK : CREAM;
+        int col = enter ? th.enterText : th.text;
         switch (k.code) {
             case Layouts.DEL: drawKeyIcon(c, 0, cx, cy, col); return;
-            case Layouts.SHIFT: drawKeyIcon(c, 1, cx, cy, shift > 0 ? GOLD : col); return;
-            case Layouts.LANG: drawKeyIcon(c, 2, cx, cy, col); return;
+            case Layouts.SHIFT: drawKeyIcon(c, 1, cx, cy, shift > 0 ? th.accent : col); return;
+            case Layouts.LANG:
+                // زر اللغة واضح: اسم اللغة التي ينتقل إليها، بلون الإبراز
+                text.setTypeface(bold);
+                text.setTextSize((arabic ? 15 : 16) * dp);
+                text.setColor(th.accent);
+                c.drawText(arabic ? "EN" : "عربي", cx + 5 * dp, baseline(cy), text);
+                drawKeyIcon(c, 4, cx - (arabic ? 13 : 19) * dp, cy, th.accent);
+                return;
             case Layouts.ENTER:
                 if (enterLabel == null) { drawKeyIcon(c, 3, cx, cy, col); return; }
                 text.setTypeface(bold);
@@ -522,13 +559,13 @@ final class KeyboardView extends View {
             case Layouts.SPACE:
                 text.setTypeface(medium);
                 text.setTextSize(13 * dp);
-                text.setColor(0x99FFF3DC);
+                text.setColor(Theme.a(th.text, 0x99));
                 c.drawText(k.label, cx, baseline(cy), text);
                 return;
             case CLIP:
                 text.setTypeface(medium);
                 text.setTextSize(14 * dp);
-                text.setColor(CREAM);
+                text.setColor(th.text);
                 String s = k.label.replace('\n', ' ').trim();
                 s = TextUtils.ellipsize(s, text, r.width() - 16 * dp, TextUtils.TruncateAt.END).toString();
                 c.drawText(s, cx, baseline(cy), text);
@@ -541,15 +578,15 @@ final class KeyboardView extends View {
         text.setTypeface(letter ? bold : medium);
         boolean emoji = k.code == Layouts.EMOJI || k.code == Layouts.CAT;
         if (emoji) text.setTypeface(Typeface.DEFAULT);
-        float size = letter ? (label.length() > 1 ? 18 : 23) : (emoji ? 20 : 15);
+        float size = letter ? (label.length() > 1 ? 15 : 19) : (emoji ? 19 : 14);
         if (k.code == Layouts.CLEAR) size = 14;
         text.setTextSize(size * dp);
-        text.setColor(emoji ? Color.WHITE : (k.code == Layouts.CAT && k.arg == emojiCat ? GOLD : col));
+        text.setColor(emoji ? Color.WHITE : (k.code == Layouts.CAT && k.arg == emojiCat ? th.accent : col));
         c.drawText(label, cx, baseline(cy) + (letter && arabic ? 1.5f * dp : 0), text);
         if (k.alts != null && k.alts.length > 0 && Character.isDigit(k.alts[0].charAt(0)) && mode == MODE_KEYS && !symbols) {
             text.setTypeface(medium);
             text.setTextSize(10 * dp);
-            text.setColor(0x80FFF3DC);
+            text.setColor(Theme.a(th.text, 0x80));
             c.drawText(k.alts[0], r.right - 7 * dp, r.top + dy + 12 * dp, text);
         }
     }
@@ -559,17 +596,17 @@ final class KeyboardView extends View {
         float cx = Math.max(w / 2 + 2 * dp, Math.min(getWidth() - w / 2 - 2 * dp, k.r.centerX()));
         float top = k.r.top - hh - 4 * dp;
         RectF b = new RectF(cx - w / 2, top, cx + w / 2, top + hh);
-        fill.setColor(0x99000000);
+        fill.setColor(th.shadow);
         c.drawRoundRect(b.left, b.top + 3 * dp, b.right, b.bottom + 3 * dp, 12 * dp, 12 * dp, fill);
-        fill.setColor(0xFF3D2C1B);
+        fill.setColor(th.popup);
         c.drawRoundRect(b, 12 * dp, 12 * dp, fill);
-        stroke.setColor(GOLD);
+        stroke.setColor(th.accent);
         stroke.setStrokeWidth(1.5f * dp);
         c.drawRoundRect(b, 12 * dp, 12 * dp, stroke);
         String label = shift > 0 && !arabic ? k.label.toUpperCase() : k.label;
         text.setTypeface(bold);
-        text.setTextSize(32 * dp);
-        text.setColor(CREAM);
+        text.setTextSize(28 * dp);
+        text.setColor(th.text);
         c.drawText(label, b.centerX(), baseline(b.centerY()), text);
     }
 
@@ -577,23 +614,23 @@ final class KeyboardView extends View {
         RectF first = p.altRects[0], last = p.altRects[p.altRects.length - 1];
         RectF box = new RectF(Math.min(first.left, last.left) - 4 * dp, first.top - 4 * dp,
                 Math.max(first.right, last.right) + 4 * dp, first.bottom + 4 * dp);
-        fill.setColor(0xB3000000);
+        fill.setColor(th.shadow);
         c.drawRoundRect(box.left, box.top + 4 * dp, box.right, box.bottom + 4 * dp, 14 * dp, 14 * dp, fill);
-        fill.setColor(0xFF2A1D12);
+        fill.setColor(th.popup);
         c.drawRoundRect(box, 14 * dp, 14 * dp, fill);
-        stroke.setColor(GOLD);
+        stroke.setColor(th.accent);
         stroke.setStrokeWidth(1.5f * dp);
         c.drawRoundRect(box, 14 * dp, 14 * dp, stroke);
         for (int i = 0; i < p.alts.length; i++) {
             RectF r = p.altRects[i];
             if (i == p.altSel) {
-                fill.setColor(GOLD);
+                fill.setColor(th.accent);
                 c.drawRoundRect(r, 10 * dp, 10 * dp, fill);
             }
             String s = shift > 0 && !arabic ? p.alts[i].toUpperCase() : p.alts[i];
             text.setTypeface(bold);
-            text.setTextSize((s.length() > 1 ? 19 : 24) * dp);
-            text.setColor(i == p.altSel ? INK : CREAM);
+            text.setTextSize((s.length() > 1 ? 17 : 21) * dp);
+            text.setColor(i == p.altSel ? onColor(th.accent) : th.text);
             c.drawText(s, r.centerX(), baseline(r.centerY()), text);
         }
     }
@@ -648,7 +685,7 @@ final class KeyboardView extends View {
             case T_COPY:
                 c.drawRoundRect(4, 4, 15, 15, 2.5f, 2.5f, icon);
                 icon.setStyle(Paint.Style.FILL);
-                icon.setColor(BAR | 0xFF000000);
+                icon.setColor(blend(th.bar1, th.bar2));
                 c.drawRoundRect(9, 9, 20, 20, 2.5f, 2.5f, icon);
                 icon.setStyle(Paint.Style.STROKE);
                 icon.setColor(col);
@@ -658,7 +695,7 @@ final class KeyboardView extends View {
             case T_CLIPS:
                 c.drawRoundRect(5, 5, 19, 21.5f, 2.5f, 2.5f, icon);
                 icon.setStyle(Paint.Style.FILL);
-                icon.setColor(BAR | 0xFF000000);
+                icon.setColor(blend(th.bar1, th.bar2));
                 c.drawRoundRect(8.5f, 2.5f, 15.5f, 7, 1.5f, 1.5f, icon);
                 icon.setStyle(Paint.Style.STROKE);
                 icon.setColor(col);
@@ -680,6 +717,12 @@ final class KeyboardView extends View {
                 icon.setStyle(Paint.Style.FILL);
                 c.drawRoundRect(8, 9, 16, 15, 1.5f, 1.5f, icon);
                 break;
+            case T_FOLD:
+                // سهم يطوي اللوحة إلى شريط الأدوات ويفردها
+                if (folded) { c.drawLine(6, 15, 12, 9, icon); c.drawLine(12, 9, 18, 15, icon); }
+                else { c.drawLine(6, 9, 12, 15, icon); c.drawLine(12, 15, 18, 9, icon); }
+                c.drawLine(5, 20.5f, 19, 20.5f, icon);
+                break;
             case T_SETTINGS:
                 c.drawCircle(12, 12, 3, icon);
                 c.drawCircle(12, 12, 6.8f, icon);
@@ -697,7 +740,8 @@ final class KeyboardView extends View {
 
     /** 0 حذف، 1 حروف كبيرة، 2 تبديل اللغة، 3 سطر جديد */
     private void drawKeyIcon(Canvas c, int which, float cx, float cy, int col) {
-        beginIcon(c, cx, cy, 24 * dp, col);
+        beginIcon(c, cx, cy, (which == 4 ? 15 : 24) * dp, col);
+        if (which == 4) icon.setStrokeWidth(2.6f);
         Path p = new Path();
         switch (which) {
             case 0:
@@ -715,6 +759,7 @@ final class KeyboardView extends View {
                 if (shift == 2) c.drawLine(8, 22, 16, 22, icon);
                 break;
             case 2:
+            case 4:
                 c.drawCircle(12, 12, 8.5f, icon);
                 c.drawOval(new RectF(8, 3.5f, 16, 20.5f), icon);
                 c.drawLine(3.5f, 12, 20.5f, 12, icon);
@@ -792,6 +837,7 @@ final class KeyboardView extends View {
         Ptr p = new Ptr();
         p.downX = p.lastX = x;
         p.downY = y;
+        if (folded && y >= toolbarH) return;
         ptrs.put(id, p);
         if (y < toolbarH) {
             p.region = 1;

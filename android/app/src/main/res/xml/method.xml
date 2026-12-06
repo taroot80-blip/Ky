@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.almaateeq.kiboardi.MainActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype android:label="@string/sub_ar" android:imeSubtypeLocale="ar"
+        android:imeSubtypeMode="keyboard" android:languageTag="ar" />
+    <subtype android:label="@string/sub_en" android:imeSubtypeLocale="en_US"
+        android:imeSubtypeMode="keyboard" android:languageTag="en-US" />
+</input-method>

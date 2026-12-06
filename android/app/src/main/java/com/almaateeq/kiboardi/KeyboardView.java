@@ -1,0 +1,999 @@
+package com.almaateeq.kiboardi;
+
+import android.animation.ValueAnimator;
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.DashPathEffect;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.util.SparseArray;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.animation.PathInterpolator;
+import com.almaateeq.kiboardi.Layouts.Key;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** لوحة المفاتيح كلها مرسومة في عنصر واحد: الأدوات، والاقتراحات، والتشكيل، والمفاتيح. */
+@SuppressLint("ViewConstructor")
+final class KeyboardView extends View {
+    static final int MODE_KEYS = 0, MODE_EMOJI = 1, MODE_CLIPS = 2;
+    static final int T_MIC = 0, T_UNDO = 1, T_REDO = 2, T_COPY = 3, T_PASTE = 4, T_SELECT = 5,
+            T_CLIPS = 6, T_TASHKEEL = 7, T_SETTINGS = 8, TOOLS = 9;
+    static final int CLIP = -14;
+
+    // الألوان: البصمة الداكنة الدافئة مع الذهبي
+    private static final int GOLD = 0xFFF2B632, CREAM = 0xFFFFF3DC, INK = 0xFF1A120B,
+            KEY = 0xFF2A1D12, FUNC = 0xFF3D2C1B, BAR = 0xD9140E09;
+
+    private final KiboardService svc;
+    private final float dp;
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG),
+            icon = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Typeface bold, medium;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final PathInterpolator easeOut = new PathInterpolator(0.23f, 1f, 0.32f, 1f);
+
+    // الحالة
+    int mode = MODE_KEYS;
+    boolean arabic = true, symbols, moreSymbols, tashkeel = true, tall, listening, numericOnly;
+    int shift; // 0 بلا، 1 حرف واحد، 2 تثبيت
+    String enterLabel; // null يعني سهم السطر الجديد
+    String micText = "";
+    private List<String> suggestions = Collections.emptyList();
+    private String status;
+    private long statusAt;
+    int emojiCat, emojiPage, clipPage;
+
+    private List<List<Key>> rows = new ArrayList<>();
+    private final RectF[] toolRects = new RectF[TOOLS];
+    private final RectF[] tashRects = new RectF[Layouts.TASHKEEL.length];
+    private final RectF[] suggRects = new RectF[3];
+    private final RectF stripRect = new RectF(), keysRect = new RectF();
+    private int pressedTool = -1, pressedTash = -1, pressedSugg = -1;
+    private float toolbarH, stripH, tashH, rowH, pad, bottomInset;
+    private Bitmap bg;
+    private float introT = 1f, panelT = 1f;
+    private long lastShiftTap;
+
+    private static final class Ptr {
+        int region; // 0 مفاتيح، 1 أدوات، 2 اقتراحات، 3 تشكيل
+        Key key;
+        float downX, downY, lastX;
+        boolean longFired, moved;
+        String[] alts;
+        RectF[] altRects;
+        int altSel;
+        int repeats;
+        Runnable longRun, repeatRun;
+    }
+
+    private final SparseArray<Ptr> ptrs = new SparseArray<>();
+    private Ptr popupOwner;
+
+    KeyboardView(KiboardService s) {
+        super(s);
+        svc = s;
+        dp = getResources().getDisplayMetrics().density;
+        Typeface b, m;
+        try {
+            b = Typeface.createFromAsset(s.getAssets(), "fonts/tajawal-700.ttf");
+            m = Typeface.createFromAsset(s.getAssets(), "fonts/tajawal-500.ttf");
+        } catch (Exception e) {
+            b = Typeface.DEFAULT_BOLD;
+            m = Typeface.DEFAULT;
+        }
+        bold = b;
+        medium = m;
+        for (int i = 0; i < TOOLS; i++) toolRects[i] = new RectF();
+        for (int i = 0; i < tashRects.length; i++) tashRects[i] = new RectF();
+        for (int i = 0; i < 3; i++) suggRects[i] = new RectF();
+        stroke.setStyle(Paint.Style.STROKE);
+        icon.setStyle(Paint.Style.STROKE);
+        icon.setStrokeCap(Paint.Cap.ROUND);
+        icon.setStrokeJoin(Paint.Join.ROUND);
+        text.setTextAlign(Paint.Align.CENTER);
+        setHapticFeedbackEnabled(true);
+        rebuild();
+    }
+
+    // ———————————————————— البناء والقياس ————————————————————
+
+    void rebuild() {
+        if (mode == MODE_EMOJI) rows = emojiRows();
+        else if (mode == MODE_CLIPS) rows = clipRows();
+        else if (symbols || numericOnly) rows = Layouts.symbols(moreSymbols, arabic);
+        else rows = arabic ? Layouts.arabic() : Layouts.english();
+        requestLayout();
+        layoutAll();
+        invalidate();
+    }
+
+    private boolean showTashkeel() { return tashkeel && arabic && mode == MODE_KEYS && !symbols && !numericOnly; }
+
+    private float totalHeight() {
+        toolbarH = 44 * dp;
+        stripH = 40 * dp;
+        tashH = 40 * dp;
+        rowH = (tall ? 60 : 53) * dp;
+        pad = 6 * dp;
+        return toolbarH + stripH + (showTashkeel() ? tashH : 0) + 4 * rowH + pad + bottomInset;
+    }
+
+    @Override
+    public WindowInsets onApplyWindowInsets(WindowInsets in) {
+        float b;
+        if (Build.VERSION.SDK_INT >= 30) b = in.getInsets(WindowInsets.Type.navigationBars()).bottom;
+        else b = in.getSystemWindowInsetBottom();
+        if (b != bottomInset) { bottomInset = b; requestLayout(); }
+        return in;
+    }
+
+    @Override
+    protected void onMeasure(int wSpec, int hSpec) {
+        setMeasuredDimension(MeasureSpec.getSize(wSpec), (int) totalHeight());
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int hh, int ow, int oh) {
+        bg = null;
+        layoutAll();
+    }
+
+    private void layoutAll() {
+        float W = getWidth();
+        if (W <= 0) return;
+        totalHeight();
+        float y = 0;
+        float tw = W / TOOLS;
+        for (int i = 0; i < TOOLS; i++) toolRects[i].set(i * tw, y, (i + 1) * tw, y + toolbarH);
+        y += toolbarH;
+        stripRect.set(0, y, W, y + stripH);
+        float sw = W / 3f;
+        // الاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره
+        suggRects[0].set(sw, y, 2 * sw, y + stripH);
+        suggRects[1].set(2 * sw, y, W, y + stripH);
+        suggRects[2].set(0, y, sw, y + stripH);
+        y += stripH;
+        if (showTashkeel()) {
+            float cw = W / tashRects.length;
+            for (int i = 0; i < tashRects.length; i++) {
+                // من اليمين إلى اليسار كترتيب الحركات المعتاد
+                float x1 = W - (i + 1) * cw;
+                tashRects[i].set(x1, y, x1 + cw, y + tashH);
+            }
+            y += tashH;
+        }
+        keysRect.set(0, y, W, y + rows.size() * rowH + pad);
+        float maxU = 0;
+        for (List<Key> r : rows) {
+            float u = 0;
+            for (Key k : r) u += k.w;
+            maxU = Math.max(maxU, u);
+        }
+        float unit = (W - 4 * dp) / Math.max(1, maxU);
+        float gx = 3 * dp, gy = 4.5f * dp;
+        float ry = y + pad * 0.5f;
+        for (List<Key> r : rows) {
+            float u = 0;
+            for (Key k : r) u += k.w;
+            float x = 2 * dp + (maxU - u) * unit / 2f;
+            for (Key k : r) {
+                k.r.set(x + gx, ry + gy, x + k.w * unit - gx, ry + rowH - gy);
+                x += k.w * unit;
+            }
+            ry += rowH;
+        }
+    }
+
+    // ———————————————————— الألواح الخاصة ————————————————————
+
+    private List<List<Key>> emojiRows() {
+        String[] all = Layouts.EMOJIS[emojiCat];
+        int per = 24, pages = (all.length + per - 1) / per;
+        if (emojiPage >= pages) emojiPage = 0;
+        List<List<Key>> out = new ArrayList<>();
+        for (int r = 0; r < 3; r++) {
+            List<Key> row = new ArrayList<>();
+            for (int c = 0; c < 8; c++) {
+                int i = emojiPage * per + r * 8 + c;
+                row.add(i < all.length ? new Key(all[i], all[i], 0, 1f) : new Key("", null, 1, 1f));
+            }
+            out.add(row);
+        }
+        List<Key> nav = new ArrayList<>();
+        nav.add(Layouts.f(arabic ? "أبج" : "ABC", Layouts.ABC, 1.5f));
+        for (int i = 0; i < Layouts.EMOJI_CATS.length; i++) {
+            Key c = Layouts.f(Layouts.EMOJI_CATS[i], Layouts.CAT, 1f);
+            c.arg = i;
+            nav.add(c);
+        }
+        nav.add(Layouts.f("‹", Layouts.PREV, 1f));
+        nav.add(Layouts.f("›", Layouts.NEXT, 1f));
+        nav.add(Layouts.f("", Layouts.DEL, 1.5f));
+        out.add(nav);
+        return out;
+    }
+
+    private List<List<Key>> clipRows() {
+        List<String> clips = svc.clips().all();
+        int per = 6, pages = Math.max(1, (clips.size() + per - 1) / per);
+        if (clipPage >= pages) clipPage = 0;
+        List<List<Key>> out = new ArrayList<>();
+        for (int r = 0; r < 3; r++) {
+            List<Key> row = new ArrayList<>();
+            for (int c = 0; c < 2; c++) {
+                int i = clipPage * per + r * 2 + c;
+                if (i < clips.size()) {
+                    Key k = new Key(clips.get(i), clips.get(i), CLIP, 1f);
+                    k.arg = i;
+                    row.add(k);
+                } else row.add(new Key("", null, 1, 1f));
+            }
+            out.add(row);
+        }
+        List<Key> nav = new ArrayList<>();
+        nav.add(Layouts.f(arabic ? "أبج" : "ABC", Layouts.ABC, 1.5f));
+        nav.add(Layouts.f("‹", Layouts.PREV, 1f));
+        nav.add(Layouts.f((clipPage + 1) + " / " + pages, 1, 1.5f));
+        nav.add(Layouts.f("›", Layouts.NEXT, 1f));
+        nav.add(Layouts.f("مسح الكل", Layouts.CLEAR, 2f));
+        nav.add(Layouts.f("", Layouts.DEL, 1.5f));
+        out.add(nav);
+        return out;
+    }
+
+    void openMode(int m) {
+        mode = m;
+        panelT = 0f;
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f).setDuration(220);
+        a.setInterpolator(easeOut);
+        a.addUpdateListener(v -> { panelT = (float) v.getAnimatedValue(); invalidate(); });
+        a.start();
+        rebuild();
+    }
+
+    // ———————————————————— ما يغيّره الخادم ————————————————————
+
+    void setSuggestions(List<String> s) { suggestions = s; invalidate(); }
+
+    void flash(String msg) {
+        status = msg;
+        statusAt = SystemClock.uptimeMillis();
+        invalidate();
+        h.postDelayed(this::invalidate, 1700);
+    }
+
+    void setListening(boolean on, String partial) {
+        listening = on;
+        micText = partial == null ? "" : partial;
+        invalidate();
+    }
+
+    void playIntro() {
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f).setDuration(900);
+        a.setInterpolator(easeOut);
+        a.addUpdateListener(v -> { introT = (float) v.getAnimatedValue(); invalidate(); });
+        a.start();
+    }
+
+    // ———————————————————— الرسم ————————————————————
+
+    private void ensureBg() {
+        if (bg != null || getWidth() <= 0 || getHeight() <= 0) return;
+        bg = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bg);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new LinearGradient(0, 0, 0, getHeight(),
+                new int[]{0xFF2A1D12, 0xFF1A120B, 0xFF0B0805}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, getWidth(), getHeight(), p);
+        // نقش هندسي خافت: نجمة ثمانية من مربعين متقاطعين
+        p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(dp);
+        p.setColor(Color.argb(16, 242, 182, 50));
+        float cell = 56 * dp, s = cell * 0.3f;
+        for (float y = cell / 2; y < getHeight() + cell; y += cell) {
+            for (float x = cell / 2; x < getWidth() + cell; x += cell) {
+                c.drawRect(x - s, y - s, x + s, y + s, p);
+                c.save();
+                c.rotate(45, x, y);
+                c.drawRect(x - s, y - s, x + s, y + s, p);
+                c.restore();
+                c.drawCircle(x, y, s * 0.35f, p);
+            }
+        }
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        ensureBg();
+        if (bg != null) c.drawBitmap(bg, 0, 0, null);
+        long now = SystemClock.uptimeMillis();
+        boolean animating = false;
+
+        drawToolbar(c);
+        drawStrip(c, now);
+        if (listening) animating = true;
+        if (showTashkeel()) drawTashkeel(c);
+
+        float scale = 0.95f + 0.05f * panelT;
+        int save = c.save();
+        if (mode != MODE_KEYS && panelT < 1f) {
+            c.scale(scale, scale, keysRect.centerX(), keysRect.top);
+        }
+        for (List<Key> r : rows) for (Key k : r) animating |= drawKey(c, k, now);
+        if (mode == MODE_CLIPS && svc.clips().all().isEmpty()) {
+            text.setTypeface(medium);
+            text.setTextSize(16 * dp);
+            text.setColor(0xB3FFF3DC);
+            c.drawText("انسخ نصًا وسيظهر هنا لتلصقه متى شئت", keysRect.centerX(), keysRect.top + rowH * 1.6f, text);
+        }
+        c.restoreToCount(save);
+
+        // فقاعة الحرف المضغوط
+        if (ptrs.size() == 1) {
+            Ptr p = ptrs.valueAt(0);
+            if (p.region == 0 && p.key != null && p.alts == null && p.key.isLetter() && mode == MODE_KEYS) drawPreview(c, p.key);
+        }
+        if (popupOwner != null && popupOwner.alts != null) drawAlts(c, popupOwner);
+
+        // خط الليزر الذهبي عند فتح اللوحة
+        if (introT < 1f) {
+            float W = getWidth();
+            float x = W * (1f - introT);
+            Paint l = new Paint(Paint.ANTI_ALIAS_FLAG);
+            l.setShader(new LinearGradient(x - W * 0.35f, 0, x + 40 * dp, 0,
+                    new int[]{0x00F2B632, 0xFFF2B632, 0xFFFFF3DC}, new float[]{0f, 0.85f, 1f}, Shader.TileMode.CLAMP));
+            l.setStrokeWidth(2.5f * dp);
+            c.drawLine(Math.max(0, x - W * 0.35f), dp, Math.min(W, x + 40 * dp), dp, l);
+            l.setShader(null);
+            l.setColor(Color.argb((int) (120 * (1 - introT)), 242, 182, 50));
+            c.drawCircle(x + 40 * dp, dp * 1.5f, 5 * dp, l);
+        }
+        if (animating) postInvalidateOnAnimation();
+    }
+
+    private void drawToolbar(Canvas c) {
+        fill.setShader(null);
+        fill.setColor(BAR);
+        c.drawRect(0, 0, getWidth(), toolbarH, fill);
+        fill.setColor(0x33F2B632);
+        c.drawRect(0, toolbarH - dp, getWidth(), toolbarH, fill);
+        for (int i = 0; i < TOOLS; i++) {
+            RectF r = toolRects[i];
+            boolean active = (i == T_TASHKEEL && tashkeel && arabic) || (i == T_MIC && listening)
+                    || (i == T_CLIPS && mode == MODE_CLIPS);
+            if (i == pressedTool || active) {
+                fill.setColor(i == pressedTool ? 0x55F2B632 : 0x2EF2B632);
+                c.drawCircle(r.centerX(), r.centerY(), Math.min(r.width(), r.height()) * 0.42f, fill);
+            }
+            int col = i == T_MIC ? GOLD : (active ? GOLD : CREAM);
+            drawToolIcon(c, i, r.centerX(), r.centerY(), 22 * dp, col);
+        }
+    }
+
+    private void drawStrip(Canvas c, long now) {
+        float y = stripRect.centerY();
+        if (listening) {
+            float t = (now % 1200) / 1200f;
+            float pulse = (float) (0.5 + 0.5 * Math.sin(t * Math.PI * 2));
+            float cx = getWidth() - 26 * dp;
+            fill.setColor(Color.argb((int) (90 * (1 - t)), 242, 182, 50));
+            c.drawCircle(cx, y, 7 * dp + 12 * dp * t, fill);
+            fill.setColor(GOLD);
+            c.drawCircle(cx, y, (5 + 2 * pulse) * dp, fill);
+            text.setTypeface(medium);
+            text.setTextSize(15 * dp);
+            text.setColor(CREAM);
+            String s = micText.isEmpty() ? "تكلّم الآن… والمس هنا للإيقاف" : micText;
+            s = TextUtils.ellipsize(s, text, getWidth() - 70 * dp, TextUtils.TruncateAt.START).toString();
+            c.drawText(s, getWidth() / 2f, baseline(y), text);
+            return;
+        }
+        if (status != null && now - statusAt < 1600) {
+            text.setTypeface(bold);
+            text.setTextSize(15 * dp);
+            text.setColor(GOLD);
+            c.drawText(status, getWidth() / 2f, baseline(y), text);
+            return;
+        }
+        if (mode == MODE_EMOJI || mode == MODE_CLIPS) {
+            text.setTypeface(medium);
+            text.setTextSize(14 * dp);
+            text.setColor(0xB3FFF3DC);
+            c.drawText(mode == MODE_CLIPS ? "الحافظة: المس النص للصقه، واضغط مطوّلًا لحذفه" : "الوجوه والرموز",
+                    getWidth() / 2f, baseline(y), text);
+            return;
+        }
+        for (int i = 0; i < 3 && i < suggestions.size(); i++) {
+            RectF r = suggRects[i];
+            if (i == pressedSugg) {
+                fill.setColor(0x40F2B632);
+                c.drawRoundRect(r.left + 4 * dp, r.top + 4 * dp, r.right - 4 * dp, r.bottom - 4 * dp, 10 * dp, 10 * dp, fill);
+            }
+            text.setTypeface(i == 0 ? bold : medium);
+            text.setTextSize(17 * dp);
+            text.setColor(i == 0 ? CREAM : 0xCCFFF3DC);
+            String s = TextUtils.ellipsize(suggestions.get(i), text, r.width() - 12 * dp, TextUtils.TruncateAt.END).toString();
+            c.drawText(s, r.centerX(), baseline(r.centerY()), text);
+        }
+        fill.setColor(0x26F2B632);
+        for (int i = 1; i < 3; i++) {
+            float x = getWidth() * i / 3f;
+            c.drawRect(x - dp * 0.5f, stripRect.top + 10 * dp, x + dp * 0.5f, stripRect.bottom - 10 * dp, fill);
+        }
+    }
+
+    private void drawTashkeel(Canvas c) {
+        for (int i = 0; i < tashRects.length; i++) {
+            RectF r = tashRects[i];
+            RectF k = new RectF(r.left + 2.5f * dp, r.top + 3 * dp, r.right - 2.5f * dp, r.bottom - 3 * dp);
+            fill.setColor(i == pressedTash ? 0x66F2B632 : 0x8C3D2C1B);
+            c.drawRoundRect(k, 9 * dp, 9 * dp, fill);
+            stroke.setColor(0x40F2B632);
+            stroke.setStrokeWidth(dp);
+            c.drawRoundRect(k, 9 * dp, 9 * dp, stroke);
+            String m = Layouts.TASHKEEL[i];
+            String label = "ـ".equals(m) ? "ـــ" : "ـ" + m;
+            text.setTypeface(bold);
+            text.setTextSize(24 * dp);
+            text.setColor(GOLD);
+            c.drawText(label, k.centerX(), baseline(k.centerY()) + 2 * dp, text);
+        }
+    }
+
+    /** يرسم المفتاح، ويعيد true إن كان وهجه ما زال يتلاشى. */
+    private boolean drawKey(Canvas c, Key k, long now) {
+        if (k.code == 1 && k.text == null && k.label.isEmpty()) return false; // خانة فارغة
+        boolean emojiCell = mode == MODE_EMOJI && k.code == 0;
+        float glow = k.down ? 1f : Math.max(0f, 1f - (now - k.releasedAt) / 160f);
+        float rad = 9 * dp;
+        RectF r = k.r;
+        if (!emojiCell && k.code != 1) {
+            boolean enter = k.code == Layouts.ENTER;
+            boolean func = k.code < 0 && k.code != Layouts.SPACE && !enter;
+            float lift = k.down ? 0.6f * dp : 2f * dp;
+            fill.setColor(0xA6000000);
+            c.drawRoundRect(r.left, r.top + lift, r.right, r.bottom + lift, rad, rad, fill);
+            int base = enter ? GOLD : (func ? FUNC : KEY);
+            if (k.code == Layouts.CAT && k.arg == emojiCat) base = 0xFF5A4220;
+            if (k.code == Layouts.SHIFT && shift > 0) base = 0xFF5A4220;
+            fill.setColor(base);
+            float dy = k.down ? 1.2f * dp : 0;
+            c.drawRoundRect(r.left, r.top + dy, r.right, r.bottom + dy, rad, rad, fill);
+            if (glow > 0 && !enter) {
+                fill.setColor(Color.argb((int) (80 * glow), 242, 182, 50));
+                c.drawRoundRect(r.left, r.top + dy, r.right, r.bottom + dy, rad, rad, fill);
+            }
+            stroke.setStrokeWidth(dp);
+            stroke.setColor(Color.argb((int) (60 + 150 * glow), 242, 182, 50));
+            c.drawRoundRect(r.left + dp * 0.5f, r.top + dy + dp * 0.5f, r.right - dp * 0.5f, r.bottom + dy - dp * 0.5f, rad, rad, stroke);
+            drawKeyFace(c, k, dy, enter);
+        } else if (emojiCell) {
+            if (glow > 0) {
+                fill.setColor(Color.argb((int) (70 * glow), 242, 182, 50));
+                c.drawRoundRect(r, rad, rad, fill);
+            }
+            text.setTypeface(Typeface.DEFAULT);
+            text.setTextSize(27 * dp);
+            text.setColor(Color.WHITE);
+            c.drawText(k.label, r.centerX(), baseline(r.centerY()), text);
+        } else {
+            text.setTypeface(medium);
+            text.setTextSize(14 * dp);
+            text.setColor(0xCCFFF3DC);
+            c.drawText(k.label, r.centerX(), baseline(r.centerY()), text);
+        }
+        return glow > 0 && !k.down;
+    }
+
+    private void drawKeyFace(Canvas c, Key k, float dy, boolean enter) {
+        RectF r = k.r;
+        float cx = r.centerX(), cy = r.centerY() + dy;
+        int col = enter ? INK : CREAM;
+        switch (k.code) {
+            case Layouts.DEL: drawKeyIcon(c, 0, cx, cy, col); return;
+            case Layouts.SHIFT: drawKeyIcon(c, 1, cx, cy, shift > 0 ? GOLD : col); return;
+            case Layouts.LANG: drawKeyIcon(c, 2, cx, cy, col); return;
+            case Layouts.ENTER:
+                if (enterLabel == null) { drawKeyIcon(c, 3, cx, cy, col); return; }
+                text.setTypeface(bold);
+                text.setTextSize(15 * dp);
+                text.setColor(col);
+                c.drawText(enterLabel, cx, baseline(cy), text);
+                return;
+            case Layouts.SPACE:
+                text.setTypeface(medium);
+                text.setTextSize(13 * dp);
+                text.setColor(0x99FFF3DC);
+                c.drawText(k.label, cx, baseline(cy), text);
+                return;
+            case CLIP:
+                text.setTypeface(medium);
+                text.setTextSize(14 * dp);
+                text.setColor(CREAM);
+                String s = k.label.replace('\n', ' ').trim();
+                s = TextUtils.ellipsize(s, text, r.width() - 16 * dp, TextUtils.TruncateAt.END).toString();
+                c.drawText(s, cx, baseline(cy), text);
+                return;
+            default: break;
+        }
+        String label = k.label;
+        if (k.isLetter() && shift > 0 && !arabic) label = label.toUpperCase();
+        boolean letter = k.code == 0;
+        text.setTypeface(letter ? bold : medium);
+        boolean emoji = k.code == Layouts.EMOJI || k.code == Layouts.CAT;
+        if (emoji) text.setTypeface(Typeface.DEFAULT);
+        float size = letter ? (label.length() > 1 ? 18 : 23) : (emoji ? 20 : 15);
+        if (k.code == Layouts.CLEAR) size = 14;
+        text.setTextSize(size * dp);
+        text.setColor(emoji ? Color.WHITE : (k.code == Layouts.CAT && k.arg == emojiCat ? GOLD : col));
+        c.drawText(label, cx, baseline(cy) + (letter && arabic ? 1.5f * dp : 0), text);
+        if (k.alts != null && k.alts.length > 0 && Character.isDigit(k.alts[0].charAt(0)) && mode == MODE_KEYS && !symbols) {
+            text.setTypeface(medium);
+            text.setTextSize(10 * dp);
+            text.setColor(0x80FFF3DC);
+            c.drawText(k.alts[0], r.right - 7 * dp, r.top + dy + 12 * dp, text);
+        }
+    }
+
+    private void drawPreview(Canvas c, Key k) {
+        float w = Math.max(k.r.width() * 1.25f, 46 * dp), hh = rowH * 1.15f;
+        float cx = Math.max(w / 2 + 2 * dp, Math.min(getWidth() - w / 2 - 2 * dp, k.r.centerX()));
+        float top = k.r.top - hh - 4 * dp;
+        RectF b = new RectF(cx - w / 2, top, cx + w / 2, top + hh);
+        fill.setColor(0x99000000);
+        c.drawRoundRect(b.left, b.top + 3 * dp, b.right, b.bottom + 3 * dp, 12 * dp, 12 * dp, fill);
+        fill.setColor(0xFF3D2C1B);
+        c.drawRoundRect(b, 12 * dp, 12 * dp, fill);
+        stroke.setColor(GOLD);
+        stroke.setStrokeWidth(1.5f * dp);
+        c.drawRoundRect(b, 12 * dp, 12 * dp, stroke);
+        String label = shift > 0 && !arabic ? k.label.toUpperCase() : k.label;
+        text.setTypeface(bold);
+        text.setTextSize(32 * dp);
+        text.setColor(CREAM);
+        c.drawText(label, b.centerX(), baseline(b.centerY()), text);
+    }
+
+    private void drawAlts(Canvas c, Ptr p) {
+        RectF first = p.altRects[0], last = p.altRects[p.altRects.length - 1];
+        RectF box = new RectF(Math.min(first.left, last.left) - 4 * dp, first.top - 4 * dp,
+                Math.max(first.right, last.right) + 4 * dp, first.bottom + 4 * dp);
+        fill.setColor(0xB3000000);
+        c.drawRoundRect(box.left, box.top + 4 * dp, box.right, box.bottom + 4 * dp, 14 * dp, 14 * dp, fill);
+        fill.setColor(0xFF2A1D12);
+        c.drawRoundRect(box, 14 * dp, 14 * dp, fill);
+        stroke.setColor(GOLD);
+        stroke.setStrokeWidth(1.5f * dp);
+        c.drawRoundRect(box, 14 * dp, 14 * dp, stroke);
+        for (int i = 0; i < p.alts.length; i++) {
+            RectF r = p.altRects[i];
+            if (i == p.altSel) {
+                fill.setColor(GOLD);
+                c.drawRoundRect(r, 10 * dp, 10 * dp, fill);
+            }
+            String s = shift > 0 && !arabic ? p.alts[i].toUpperCase() : p.alts[i];
+            text.setTypeface(bold);
+            text.setTextSize((s.length() > 1 ? 19 : 24) * dp);
+            text.setColor(i == p.altSel ? INK : CREAM);
+            c.drawText(s, r.centerX(), baseline(r.centerY()), text);
+        }
+    }
+
+    private float baseline(float cy) {
+        Paint.FontMetrics fm = text.getFontMetrics();
+        return cy - (fm.ascent + fm.descent) / 2f;
+    }
+
+    // ———————————————————— الأيقونات (شبكة 24×24) ————————————————————
+
+    private void beginIcon(Canvas c, float cx, float cy, float size, int col) {
+        c.save();
+        c.translate(cx - size / 2, cy - size / 2);
+        c.scale(size / 24f, size / 24f);
+        icon.setColor(col);
+        icon.setStrokeWidth(2f);
+        icon.setStyle(Paint.Style.STROKE);
+        icon.setPathEffect(null);
+    }
+
+    private void drawToolIcon(Canvas c, int t, float cx, float cy, float size, int col) {
+        if (t == T_TASHKEEL) {
+            text.setTypeface(bold);
+            text.setTextSize(21 * dp);
+            text.setColor(col);
+            c.drawText("حَ", cx, baseline(cy) + 2 * dp, text);
+            return;
+        }
+        beginIcon(c, cx, cy, size, col);
+        Path p = new Path();
+        switch (t) {
+            case T_MIC:
+                c.drawRoundRect(9, 2.5f, 15, 14, 3, 3, icon);
+                p.addArc(new RectF(5, 4, 19, 17.5f), 10, 160);
+                c.drawPath(p, icon);
+                c.drawLine(12, 17.5f, 12, 21, icon);
+                c.drawLine(8.5f, 21, 15.5f, 21, icon);
+                break;
+            case T_REDO:
+                c.scale(-1, 1, 12, 12);
+                // fall through: السهم نفسه معكوسًا
+            case T_UNDO:
+                p.moveTo(4, 9);
+                p.lineTo(14, 9);
+                p.arcTo(new RectF(9.5f, 9, 19.5f, 19), -90, 180);
+                p.lineTo(10, 19);
+                c.drawPath(p, icon);
+                c.drawLine(8, 5, 4, 9, icon);
+                c.drawLine(4, 9, 8, 13, icon);
+                break;
+            case T_COPY:
+                c.drawRoundRect(4, 4, 15, 15, 2.5f, 2.5f, icon);
+                icon.setStyle(Paint.Style.FILL);
+                icon.setColor(BAR | 0xFF000000);
+                c.drawRoundRect(9, 9, 20, 20, 2.5f, 2.5f, icon);
+                icon.setStyle(Paint.Style.STROKE);
+                icon.setColor(col);
+                c.drawRoundRect(9, 9, 20, 20, 2.5f, 2.5f, icon);
+                break;
+            case T_PASTE:
+            case T_CLIPS:
+                c.drawRoundRect(5, 5, 19, 21.5f, 2.5f, 2.5f, icon);
+                icon.setStyle(Paint.Style.FILL);
+                icon.setColor(BAR | 0xFF000000);
+                c.drawRoundRect(8.5f, 2.5f, 15.5f, 7, 1.5f, 1.5f, icon);
+                icon.setStyle(Paint.Style.STROKE);
+                icon.setColor(col);
+                c.drawRoundRect(8.5f, 2.5f, 15.5f, 7, 1.5f, 1.5f, icon);
+                if (t == T_PASTE) {
+                    c.drawLine(12, 10.5f, 12, 18, icon);
+                    c.drawLine(9, 15, 12, 18, icon);
+                    c.drawLine(15, 15, 12, 18, icon);
+                } else {
+                    c.drawLine(8.5f, 11.5f, 15.5f, 11.5f, icon);
+                    c.drawLine(8.5f, 15, 15.5f, 15, icon);
+                    c.drawLine(8.5f, 18.5f, 13, 18.5f, icon);
+                }
+                break;
+            case T_SELECT:
+                icon.setPathEffect(new DashPathEffect(new float[]{2.5f, 2.2f}, 0));
+                c.drawRoundRect(3.5f, 4.5f, 20.5f, 19.5f, 2, 2, icon);
+                icon.setPathEffect(null);
+                icon.setStyle(Paint.Style.FILL);
+                c.drawRoundRect(8, 9, 16, 15, 1.5f, 1.5f, icon);
+                break;
+            case T_SETTINGS:
+                c.drawCircle(12, 12, 3, icon);
+                c.drawCircle(12, 12, 6.8f, icon);
+                icon.setStrokeWidth(2.6f);
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.PI / 4 * i;
+                    c.drawLine((float) (12 + 7 * Math.cos(a)), (float) (12 + 7 * Math.sin(a)),
+                            (float) (12 + 9.6 * Math.cos(a)), (float) (12 + 9.6 * Math.sin(a)), icon);
+                }
+                break;
+            default: break;
+        }
+        c.restore();
+    }
+
+    /** 0 حذف، 1 حروف كبيرة، 2 تبديل اللغة، 3 سطر جديد */
+    private void drawKeyIcon(Canvas c, int which, float cx, float cy, int col) {
+        beginIcon(c, cx, cy, 24 * dp, col);
+        Path p = new Path();
+        switch (which) {
+            case 0:
+                p.moveTo(8, 5); p.lineTo(20.5f, 5); p.lineTo(20.5f, 19); p.lineTo(8, 19); p.lineTo(2.5f, 12); p.close();
+                c.drawPath(p, icon);
+                c.drawLine(11, 9, 17, 15, icon);
+                c.drawLine(17, 9, 11, 15, icon);
+                break;
+            case 1:
+                p.moveTo(12, 3.5f); p.lineTo(3.5f, 12); p.lineTo(8, 12); p.lineTo(8, 19); p.lineTo(16, 19); p.lineTo(16, 12);
+                p.lineTo(20.5f, 12); p.close();
+                if (shift > 0) { icon.setStyle(Paint.Style.FILL_AND_STROKE); }
+                c.drawPath(p, icon);
+                icon.setStyle(Paint.Style.STROKE);
+                if (shift == 2) c.drawLine(8, 22, 16, 22, icon);
+                break;
+            case 2:
+                c.drawCircle(12, 12, 8.5f, icon);
+                c.drawOval(new RectF(8, 3.5f, 16, 20.5f), icon);
+                c.drawLine(3.5f, 12, 20.5f, 12, icon);
+                c.drawLine(5, 7.5f, 19, 7.5f, icon);
+                c.drawLine(5, 16.5f, 19, 16.5f, icon);
+                break;
+            case 3:
+                p.moveTo(19.5f, 5); p.lineTo(19.5f, 13.5f); p.lineTo(5, 13.5f);
+                c.drawPath(p, icon);
+                c.drawLine(9, 9.5f, 5, 13.5f, icon);
+                c.drawLine(5, 13.5f, 9, 17.5f, icon);
+                break;
+            default: break;
+        }
+        c.restore();
+    }
+
+    // ———————————————————— اللمس ————————————————————
+
+    private Key keyAt(float x, float y) {
+        Key best = null;
+        float bestD = Float.MAX_VALUE;
+        for (List<Key> r : rows) {
+            for (Key k : r) {
+                if (k.code == 1 && k.text == null) continue;
+                float top = k.r.top - 4.5f * dp, bot = k.r.bottom + 4.5f * dp;
+                if (y < top || y > bot) continue;
+                float dx = x < k.r.left ? k.r.left - x : (x > k.r.right ? x - k.r.right : 0);
+                if (dx < bestD) { bestD = dx; best = k; }
+            }
+        }
+        return bestD <= 8 * dp ? best : null;
+    }
+
+    private int indexIn(RectF[] rs, float x, float y) {
+        for (int i = 0; i < rs.length; i++) if (rs[i].contains(x, y)) return i;
+        return -1;
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        int act = e.getActionMasked();
+        int idx = e.getActionIndex();
+        switch (act) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                down(e.getPointerId(idx), e.getX(idx), e.getY(idx));
+                break;
+            case MotionEvent.ACTION_MOVE:
+                for (int i = 0; i < e.getPointerCount(); i++) move(e.getPointerId(i), e.getX(i), e.getY(i));
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                up(e.getPointerId(idx), e.getX(idx), e.getY(idx), false);
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                for (int i = ptrs.size() - 1; i >= 0; i--) up(ptrs.keyAt(i), 0, 0, true);
+                break;
+            default: break;
+        }
+        return true;
+    }
+
+    private void down(int id, float x, float y) {
+        // لمسة جديدة تُنهي المفتاح السابق فورًا، فتبقى الكتابة السريعة بإصبعين صحيحة
+        for (int i = ptrs.size() - 1; i >= 0; i--) {
+            Ptr o = ptrs.valueAt(i);
+            if (o.region == 0 && o.key != null && o.key.isLetter() && o.alts == null && !o.longFired) {
+                fire(o.key);
+                release(o);
+                ptrs.removeAt(i);
+            }
+        }
+        Ptr p = new Ptr();
+        p.downX = p.lastX = x;
+        p.downY = y;
+        ptrs.put(id, p);
+        if (y < toolbarH) {
+            p.region = 1;
+            pressedTool = indexIn(toolRects, x, y);
+            svc.feedback(this);
+            if (pressedTool == T_COPY) {
+                p.longRun = () -> { p.longFired = true; svc.onTool(T_COPY, true); pressedTool = -1; invalidate(); };
+                h.postDelayed(p.longRun, 450);
+            }
+        } else if (y < stripRect.bottom) {
+            p.region = 2;
+            pressedSugg = listening ? -1 : indexIn(suggRects, x, y);
+        } else if (showTashkeel() && y < tashRects[0].bottom) {
+            p.region = 3;
+            pressedTash = indexIn(tashRects, x, y);
+            svc.feedback(this);
+        } else {
+            p.region = 0;
+            press(p, keyAt(x, y));
+        }
+        invalidate();
+    }
+
+    private void press(Ptr p, Key k) {
+        p.key = k;
+        if (k == null) return;
+        k.down = true;
+        svc.feedback(this);
+        if (k.code == Layouts.DEL) {
+            svc.deleteOnce(false);
+            p.repeatRun = new Runnable() {
+                @Override public void run() {
+                    p.repeats++;
+                    svc.deleteOnce(p.repeats > 14);
+                    h.postDelayed(this, p.repeats > 14 ? 140 : 55);
+                }
+            };
+            h.postDelayed(p.repeatRun, 420);
+            return;
+        }
+        boolean hasLong = (k.alts != null && k.alts.length > 0) || k.code == Layouts.SPACE || k.code == Layouts.LANG
+                || k.code == CLIP || k.code == Layouts.EMOJI;
+        if (hasLong) {
+            p.longRun = () -> longPress(p);
+            h.postDelayed(p.longRun, k.code == Layouts.SPACE ? 550 : 330);
+        }
+    }
+
+    private void longPress(Ptr p) {
+        Key k = p.key;
+        if (k == null || p.moved) return;
+        p.longFired = true;
+        if (k.code == Layouts.SPACE) { svc.onLongSpace(); release(p); return; }
+        if (k.code == Layouts.LANG || k.code == Layouts.EMOJI) { svc.onTool(T_SETTINGS, false); release(p); return; }
+        if (k.code == CLIP) { svc.onClipDelete(k.arg); release(p); return; }
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        p.alts = k.alts;
+        float cw = Math.max(k.r.width(), 40 * dp), ch = Math.min(rowH - 6 * dp, 50 * dp);
+        int n = k.alts.length;
+        float total = n * cw;
+        float left = k.r.centerX() - cw / 2;
+        // القائمة تمتد نحو داخل الشاشة
+        if (left + total > getWidth() - 4 * dp) left = k.r.right - total;
+        left = Math.max(4 * dp, Math.min(getWidth() - 4 * dp - total, left));
+        float top = k.r.top - ch - 10 * dp;
+        p.altRects = new RectF[n];
+        for (int i = 0; i < n; i++) p.altRects[i] = new RectF(left + i * cw, top, left + (i + 1) * cw, top + ch);
+        p.altSel = 0;
+        // أقرب بديل إلى الإصبع يكون المختار أولًا
+        for (int i = 0; i < n; i++) if (p.altRects[i].left <= p.lastX && p.lastX <= p.altRects[i].right) p.altSel = i;
+        popupOwner = p;
+        invalidate();
+    }
+
+    private void move(int id, float x, float y) {
+        Ptr p = ptrs.get(id);
+        if (p == null) return;
+        if (p.region == 1) {
+            int t = indexIn(toolRects, x, y);
+            if (t != pressedTool && pressedTool != -1) { pressedTool = -1; cancelLong(p); invalidate(); }
+            return;
+        }
+        if (p.region != 0 || p.key == null) { p.lastX = x; return; }
+        if (p.alts != null) {
+            for (int i = 0; i < p.altRects.length; i++) {
+                RectF r = p.altRects[i];
+                if (x >= r.left - 6 * dp && x <= r.right + 6 * dp) { if (p.altSel != i) { p.altSel = i; invalidate(); } break; }
+            }
+            return;
+        }
+        Key k = p.key;
+        if (k.code == Layouts.SPACE) {
+            float step = 11 * dp;
+            if (!p.moved && Math.abs(x - p.downX) > 16 * dp) { p.moved = true; cancelLong(p); p.lastX = x; }
+            if (p.moved) {
+                while (x - p.lastX >= step) { svc.moveCursor(1); p.lastX += step; }
+                while (p.lastX - x >= step) { svc.moveCursor(-1); p.lastX -= step; }
+            }
+            return;
+        }
+        if (k.code == Layouts.DEL) return;
+        p.lastX = x;
+        Key under = keyAt(x, y);
+        if (under != k && !p.longFired && mode == MODE_KEYS && Math.hypot(x - p.downX, y - p.downY) > 12 * dp) {
+            // انزلاق إلى مفتاح مجاور: يُعتمد ما تحت الإصبع عند الرفع
+            cancelLong(p);
+            k.down = false;
+            k.releasedAt = SystemClock.uptimeMillis();
+            p.key = under;
+            if (under != null) {
+                under.down = true;
+                if (under.alts != null && under.alts.length > 0) {
+                    p.longRun = () -> longPress(p);
+                    h.postDelayed(p.longRun, 330);
+                }
+            }
+            invalidate();
+        }
+    }
+
+    private void up(int id, float x, float y, boolean cancel) {
+        Ptr p = ptrs.get(id);
+        if (p == null) return;
+        ptrs.remove(id);
+        cancelLong(p);
+        if (p.repeatRun != null) h.removeCallbacks(p.repeatRun);
+        if (!cancel) {
+            if (p.region == 1) {
+                int t = indexIn(toolRects, x, y);
+                if (t >= 0 && t == pressedTool && !p.longFired) svc.onTool(t, false);
+                pressedTool = -1;
+            } else if (p.region == 2) {
+                if (listening) svc.stopListening();
+                else {
+                    int s = indexIn(suggRects, x, y);
+                    if (s >= 0 && s == pressedSugg && s < suggestions.size()) svc.onSuggestion(suggestions.get(s));
+                }
+                pressedSugg = -1;
+            } else if (p.region == 3) {
+                int t = indexIn(tashRects, x, y);
+                if (t >= 0 && t == pressedTash) svc.onText(Layouts.TASHKEEL[t]);
+                pressedTash = -1;
+            } else if (p.key != null) {
+                if (p.alts != null) {
+                    String s = p.alts[p.altSel];
+                    svc.onText(shift > 0 && !arabic ? s.toUpperCase() : s);
+                } else if (!p.longFired && !p.moved && p.key.code != Layouts.DEL) {
+                    fire(p.key);
+                }
+            }
+        } else {
+            pressedTool = pressedSugg = pressedTash = -1;
+        }
+        release(p);
+        if (popupOwner == p) popupOwner = null;
+        invalidate();
+    }
+
+    private void fire(Key k) {
+        if (k.code == Layouts.SHIFT) {
+            long now = SystemClock.uptimeMillis();
+            if (shift == 0) shift = 1;
+            else if (shift == 1 && now - lastShiftTap < 400) shift = 2;
+            else shift = 0;
+            lastShiftTap = now;
+            invalidate();
+            return;
+        }
+        if (k.code == Layouts.PREV || k.code == Layouts.NEXT) {
+            int d = k.code == Layouts.NEXT ? 1 : -1;
+            if (mode == MODE_EMOJI) {
+                int pages = (Layouts.EMOJIS[emojiCat].length + 23) / 24;
+                emojiPage = (emojiPage + d + pages) % pages;
+            } else {
+                int pages = Math.max(1, (svc.clips().all().size() + 5) / 6);
+                clipPage = (clipPage + d + pages) % pages;
+            }
+            rebuild();
+            return;
+        }
+        if (k.code == Layouts.CAT) { emojiCat = k.arg; emojiPage = 0; rebuild(); return; }
+        if (k.code == 1) return;
+        svc.onKey(k, k.text != null && shift > 0 && !arabic ? k.text.toUpperCase() : k.text);
+    }
+
+    private void cancelLong(Ptr p) {
+        if (p.longRun != null) { h.removeCallbacks(p.longRun); p.longRun = null; }
+    }
+
+    private void release(Ptr p) {
+        if (p.key != null) {
+            p.key.down = false;
+            p.key.releasedAt = SystemClock.uptimeMillis();
+        }
+        if (p.repeatRun != null) h.removeCallbacks(p.repeatRun);
+        cancelLong(p);
+    }
+
+    void resetTouches() {
+        for (int i = ptrs.size() - 1; i >= 0; i--) release(ptrs.valueAt(i));
+        ptrs.clear();
+        popupOwner = null;
+        pressedTool = pressedSugg = pressedTash = -1;
+    }
+}

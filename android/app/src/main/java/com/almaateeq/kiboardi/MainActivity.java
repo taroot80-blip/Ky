@@ -1,0 +1,349 @@
+package com.almaateeq.kiboardi;
+
+import android.Manifest;
+import android.animation.ValueAnimator;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.Layout;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.PathInterpolator;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+/** شاشة التهيئة والإعدادات: ثلاث خطوات للتشغيل، ثم مفاتيح الخيارات وحقل للتجربة. */
+public final class MainActivity extends Activity {
+    static final String EXTRA_ASK_MIC = "ask_mic";
+    private static final int GOLD = 0xFFF2B632, CREAM = 0xFFFFF3DC, INK = 0xFF1A120B, GREEN = 0xFF22C55E, RED = 0xFFEF4444;
+
+    private float dp;
+    private Typeface bold, medium;
+    private LinearLayout root;
+    private TextView[] stepState = new TextView[3];
+    private int animIndex;
+    private final PathInterpolator easeOut = new PathInterpolator(0.23f, 1f, 0.32f, 1f);
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        dp = getResources().getDisplayMetrics().density;
+        try {
+            bold = Typeface.createFromAsset(getAssets(), "fonts/tajawal-700.ttf");
+            medium = Typeface.createFromAsset(getAssets(), "fonts/tajawal-500.ttf");
+        } catch (Exception e) {
+            bold = Typeface.DEFAULT_BOLD;
+            medium = Typeface.DEFAULT;
+        }
+        build();
+        if (getIntent().getBooleanExtra(EXTRA_ASK_MIC, false)) askMic();
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (i.getBooleanExtra(EXTRA_ASK_MIC, false)) askMic();
+    }
+
+    @Override
+    protected void onResume() { super.onResume(); refreshSteps(); }
+
+    @Override
+    public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) refreshSteps(); }
+
+    // ———————————————————— البناء ————————————————————
+
+    private void build() {
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF2A1D12, 0xFF1A120B, 0xFF0B0805});
+        sv.setBackground(bg);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        int p = (int) (18 * dp);
+        root.setPadding(p, (int) (28 * dp), p, (int) (40 * dp));
+        sv.addView(root);
+        setContentView(sv);
+
+        TextView title = text("كيبوردي", 34, bold, GOLD);
+        title.setGravity(Gravity.CENTER);
+        add(title);
+        LaserLine laser = new LaserLine(this);
+        root.addView(laser, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (6 * dp)));
+        TextView sub = text("لوحة مفاتيح عربية وإنجليزية فيها المايك، والتراجع والإعادة، والنسخ واللصق، وأزرار التشكيل، وحافظة لآخر ما نسخته، واقتراح الكلمات.", 15, medium, 0xD9FFF3DC);
+        sub.setGravity(Gravity.CENTER);
+        add(sub);
+
+        section("التشغيل في ثلاث خطوات");
+        step(0, "فعّل كيبوردي", "افتح قائمة لوحات المفاتيح وشغّل «كيبوردي». سيظهر تحذير أندرويد المعتاد لكل لوحة مفاتيح؛ واللوحة لا ترسل ما تكتبه إلى أي مكان.",
+                "افتح الإعدادات", v -> startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
+        step(1, "اجعلها اللوحة الحالية", "اختر «كيبوردي» من القائمة لتكتب بها في كل التطبيقات.",
+                "اختر اللوحة", v -> {
+                    InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (imm != null) imm.showInputMethodPicker();
+                });
+        step(2, "اسمح بالمايك", "للكتابة بالصوت بالعربية والإنجليزية. تمر عبر خدمة Google للتعرف على الكلام وتحتاج إنترنت.",
+                "اسمح بالمايك", v -> askMic());
+
+        section("الخيارات");
+        LinearLayout opts = card();
+        toggle(opts, "الاهتزاز عند الضغط", null, Prefs.VIBRATE);
+        toggle(opts, "صوت الضغط", null, Prefs.SOUND);
+        toggle(opts, "صف التشكيل ظاهر", "تُخفيه وتُظهره أيضًا من زر «حَ» في الشريط", Prefs.TASHKEEL);
+        toggle(opts, "تعلّم كلماتي", "تُحفظ على هاتفك فقط، ولا تُحفظ في حقول كلمات المرور", Prefs.LEARN);
+        toggle(opts, "سجل الحافظة", "آخر 20 نصًا نسختها، من زر الحافظة في الشريط", Prefs.CLIPS);
+        toggle(opts, "مفاتيح أكبر", null, Prefs.TALL);
+        addCard(opts);
+
+        section("جرّب الكتابة");
+        EditText test = new EditText(this);
+        test.setHint("اكتب هنا لتجربة اللوحة…");
+        test.setTextColor(CREAM);
+        test.setHintTextColor(0x80FFF3DC);
+        test.setTypeface(medium);
+        test.setTextSize(17);
+        test.setMinLines(3);
+        test.setGravity(Gravity.TOP | Gravity.START);
+        test.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        test.setBackground(cardBg());
+        int tp = (int) (14 * dp);
+        test.setPadding(tp, tp, tp, tp);
+        addCard(test);
+
+        section("شريط الأدوات");
+        TextView help = text("🎤 المايك   ↶ تراجع   ↷ إعادة   ⧉ نسخ (مطوّلًا: قص)   📋 لصق   ⬚ تحديد الكل   🗒 الحافظة   حَ التشكيل   ⚙ الإعدادات\n"
+                + "اسحب إصبعك على المسافة لتحريك المؤشر، واضغط عليها مطوّلًا لتبديل لوحة المفاتيح. "
+                + "واضغط مطوّلًا على الحرف لترى أشكاله: ا ← أ إ آ، وي ← ئ ى، ول ← لا.", 14, medium, 0xD9FFF3DC);
+        help.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
+        help.setLineSpacing(4 * dp, 1f);
+        LinearLayout hc = card();
+        hc.addView(help);
+        addCard(hc);
+
+        TextView forget = button("امسح الكلمات التي تعلّمتها", RED, CREAM);
+        forget.setOnClickListener(v -> {
+            // تحذف الملف، وتمسح اللوحة ما في ذاكرتها عند فتحها القادم
+            Prefs.of(this).edit().putLong("forget", System.currentTimeMillis()).apply();
+            new java.io.File(getFilesDir(), "learned.txt").delete();
+            Toast.makeText(this, "مُسحت الكلمات المحفوظة", Toast.LENGTH_SHORT).show();
+        });
+        add(forget);
+
+        TextView credit = text("قاموس الكلمات من مشروع wordfreq (رخصة CC BY-SA 4.0)، والخط «تجوال».", 12, medium, 0x80FFF3DC);
+        credit.setGravity(Gravity.CENTER);
+        add(credit);
+    }
+
+    private void step(int i, String title, String body, String action, View.OnClickListener l) {
+        LinearLayout c = card();
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView num = text(String.valueOf(i + 1), 18, bold, INK);
+        num.setGravity(Gravity.CENTER);
+        GradientDrawable nb = new GradientDrawable();
+        nb.setShape(GradientDrawable.OVAL);
+        nb.setColor(GOLD);
+        num.setBackground(nb);
+        head.addView(num, new LinearLayout.LayoutParams((int) (34 * dp), (int) (34 * dp)));
+        TextView t = text(title, 19, bold, CREAM);
+        t.setPadding((int) (10 * dp), 0, (int) (10 * dp), 0);
+        head.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView st = text("", 14, bold, GREEN);
+        stepState[i] = st;
+        head.addView(st);
+        c.addView(head);
+        TextView b = text(body, 14, medium, 0xCCFFF3DC);
+        b.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
+        b.setPadding(0, (int) (8 * dp), 0, (int) (10 * dp));
+        c.addView(b);
+        TextView btn = button(action, GOLD, INK);
+        btn.setOnClickListener(l);
+        c.addView(btn);
+        addCard(c);
+    }
+
+    private void refreshSteps() {
+        if (stepState[0] == null) return;
+        boolean enabled = false;
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) for (InputMethodInfo i : imm.getEnabledInputMethodList())
+            if (getPackageName().equals(i.getPackageName())) enabled = true;
+        String cur = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+        boolean current = cur != null && cur.startsWith(getPackageName() + "/");
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        mark(0, enabled);
+        mark(1, current);
+        mark(2, mic);
+    }
+
+    private void mark(int i, boolean ok) {
+        stepState[i].setText(ok ? "✓ تم" : "لم يتم بعد");
+        stepState[i].setTextColor(ok ? GREEN : 0x99FFF3DC);
+    }
+
+    private void askMic() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "المايك مسموح ✓", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 7);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        refreshSteps();
+        if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED)
+            Toast.makeText(this, "تم. ارجع إلى الكتابة واضغط زر المايك", Toast.LENGTH_LONG).show();
+    }
+
+    // ———————————————————— أدوات البناء ————————————————————
+
+    private TextView text(String s, float sp, Typeface tf, int color) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTypeface(tf);
+        t.setTextColor(color);
+        return t;
+    }
+
+    private void section(String s) {
+        TextView t = text(s, 17, bold, GOLD);
+        t.setPadding(0, (int) (22 * dp), 0, (int) (8 * dp));
+        add(t);
+    }
+
+    private GradientDrawable cardBg() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xBF140E09);
+        g.setCornerRadius(16 * dp);
+        g.setStroke((int) Math.max(1, dp), 0x66F2B632);
+        return g;
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(cardBg());
+        int p = (int) (16 * dp);
+        c.setPadding(p, p, p, p);
+        return c;
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private TextView button(String s, int bgColor, int fg) {
+        TextView t = text(s, 16, bold, fg);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight((int) (50 * dp));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bgColor);
+        g.setCornerRadius(14 * dp);
+        t.setBackground(g);
+        t.setElevation(4 * dp);
+        t.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(110).start();
+            else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL)
+                v.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(easeOut).start();
+            return false;
+        });
+        return t;
+    }
+
+    private void toggle(LinearLayout parent, String title, String sub, String key) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight((int) (52 * dp));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.addView(text(title, 16, bold, CREAM));
+        if (sub != null) texts.addView(text(sub, 13, medium, 0x99FFF3DC));
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Switch sw = new Switch(this);
+        sw.setChecked(Prefs.get(this, key));
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new ColorStateList(states, new int[]{GOLD, 0xFFB8A88C}));
+        sw.setTrackTintList(new ColorStateList(states, new int[]{0x99F2B632, 0x55FFF3DC}));
+        sw.setOnCheckedChangeListener((b, on) -> Prefs.set(this, key, on));
+        row.addView(sw);
+        row.setOnClickListener(v -> sw.toggle());
+        parent.addView(row);
+    }
+
+    private void add(View v) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) (8 * dp);
+        root.addView(v, lp);
+        enter(v);
+    }
+
+    private void addCard(View v) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) (10 * dp);
+        root.addView(v, lp);
+        enter(v);
+    }
+
+    /** دخول متتابع: كل بطاقة تنبثق بعد سابقتها بقليل. */
+    private void enter(View v) {
+        v.setAlpha(0f);
+        v.setTranslationY(22 * dp);
+        v.setScaleX(0.97f);
+        v.setScaleY(0.97f);
+        v.animate().alpha(1f).translationY(0).scaleX(1f).scaleY(1f)
+                .setStartDelay(60L * animIndex++).setDuration(420).setInterpolator(easeOut).start();
+    }
+
+    /** خط ليزر ذهبي يعبر تحت العنوان كل بضع ثوانٍ. */
+    private static final class LaserLine extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float t;
+
+        LaserLine(Context c) {
+            super(c);
+            ValueAnimator a = ValueAnimator.ofFloat(0f, 1.6f).setDuration(3200);
+            a.setRepeatCount(ValueAnimator.INFINITE);
+            a.addUpdateListener(v -> { t = (float) v.getAnimatedValue(); invalidate(); });
+            a.start();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), y = getHeight() / 2f;
+            p.setShader(null);
+            p.setColor(0x33F2B632);
+            p.setStrokeWidth(getHeight() / 5f);
+            c.drawLine(w * 0.2f, y, w * 0.8f, y, p);
+            if (t > 1f) return;
+            float x = w * (1f - t);
+            p.setShader(new LinearGradient(x, 0, x + w * 0.3f, 0, new int[]{0xFFFFF3DC, 0xFFF2B632, 0x00F2B632},
+                    null, Shader.TileMode.CLAMP));
+            p.setStrokeWidth(getHeight() / 2.2f);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            c.drawLine(x, y, Math.min(w, x + w * 0.3f), y, p);
+        }
+    }
+}

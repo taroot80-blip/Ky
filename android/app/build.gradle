@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 
 // مفتاح الرفع إلى Google Play يأتي من أسرار المستودع (KS_*).
 // وإن غاب، يُوقَّع بمفتاح التثبيت المباشر sideload.p12 حتى تُحدَّث النسخ فوق بعضها.
-def play = System.getenv('KS_PASSWORD') != null
+def hasUploadKey = System.getenv('KS_PASSWORD') != null
 
 android {
     namespace 'com.almaateeq.kiboardi'
@@ -23,7 +23,7 @@ android {
             keyAlias 'sideload'
             keyPassword 'sideload'
         }
-        if (play) {
+        if (hasUploadKey) {
             upload {
                 storeFile rootProject.file(System.getenv('KS_FILE'))
                 storePassword System.getenv('KS_PASSWORD')
@@ -42,7 +42,7 @@ android {
         play {
             dimension 'dist'
             applicationIdSuffix '.pro'
-            signingConfig play ? signingConfigs.upload : signingConfigs.sideload
+            signingConfig hasUploadKey ? signingConfigs.upload : signingConfigs.sideload
         }
     }
     buildTypes {

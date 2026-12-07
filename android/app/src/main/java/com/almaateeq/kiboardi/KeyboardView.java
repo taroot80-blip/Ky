@@ -208,7 +208,10 @@ final class KeyboardView extends View {
         float dw = 34 * dp, ew = 42 * dp;
         float fathaX = W - (W / Math.max(1, extraItems().length)) / 2f;
         dotsRect.set(fathaX - dw / 2, y, fathaX + dw / 2, y + stripH);
-        emojiRect.set(dotsRect.left - ew, y, dotsRect.left, y + stripH);
+        // الوجه فوق منتصف حرف ح (التاسع في الصف الأول ذي العشرة مفاتيح)، دون أن يلامس النقاط
+        float hX = 2 * dp + 8.5f * (W - 4 * dp) / 10f;
+        hX = Math.min(hX, dotsRect.left - ew / 2f);
+        emojiRect.set(hX - ew / 2f, y, hX + ew / 2f, y + stripH);
         float right = emojiRect.left, sw = right / 3f;
         // الاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره
         suggRects[0].set(sw, y, 2 * sw, y + stripH);
@@ -609,7 +612,7 @@ final class KeyboardView extends View {
             c.drawRoundRect(emojiRect.left + 4 * dp, emojiRect.top + 2 * dp, emojiRect.right - 4 * dp, emojiRect.bottom - 2 * dp, 9 * dp, 9 * dp, fill);
         }
         text.setTypeface(Typeface.DEFAULT);
-        text.setTextSize(18 * dp);
+        text.setTextSize(21 * dp); // بارتفاع النقاط الثلاث تقريبًا
         text.setColor(Color.WHITE);
         c.drawText("😊", emojiRect.centerX(), baseline(emojiRect.centerY()), text);
     }
@@ -717,12 +720,12 @@ final class KeyboardView extends View {
             case Layouts.SHIFT: drawKeyIcon(c, 1, cx, cy, shift > 0 ? th.accent : col); return;
             case Layouts.SWITCH: drawKeyIcon(c, 4, cx, cy, col); return;
             case Layouts.LANG:
-                // زر اللغة واضح: اسم اللغة التي ينتقل إليها، بلون الإبراز
+                // اسم اللغة في الأعلى، وتحته كرة أرضية بخطوط نحيفة
                 text.setTypeface(bold);
-                text.setTextSize((arabic ? 15 : 16) * dp);
+                text.setTextSize((arabic ? 15 : 14) * dp);
                 text.setColor(th.accent);
-                c.drawText(arabic ? "EN" : "عربي", cx + 5 * dp, baseline(cy), text);
-                drawKeyIcon(c, 4, cx - (arabic ? 13 : 19) * dp, cy, th.accent);
+                c.drawText(arabic ? "EN" : "عربي", cx, baseline(cy - 8 * dp), text);
+                drawKeyIcon(c, 6, cx, cy + 10 * dp, th.accent);
                 return;
             case Layouts.ENTER:
                 if (enterLabel == null) { drawKeyIcon(c, 3, cx, cy, col); return; }
@@ -920,8 +923,9 @@ final class KeyboardView extends View {
 
     /** 0 حذف، 1 حروف كبيرة، 2 تبديل اللغة، 3 سطر جديد */
     private void drawKeyIcon(Canvas c, int which, float cx, float cy, int col) {
-        beginIcon(c, cx, cy, (which == 4 ? 15 : 24) * dp, col);
+        beginIcon(c, cx, cy, (which == 4 ? 15 : which == 6 ? 14 : 24) * dp, col);
         if (which == 4) icon.setStrokeWidth(2.6f);
+        if (which == 6) { icon.setStrokeWidth(1.4f); which = 4; } // كرة أرضية بخطوط نحيفة
         Path p = new Path();
         switch (which) {
             case 0:

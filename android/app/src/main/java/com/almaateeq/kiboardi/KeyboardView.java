@@ -733,11 +733,13 @@ final class KeyboardView extends View {
         text.setTextSize(size * dp);
         text.setColor(emoji ? Color.WHITE : (k.code == Layouts.CAT && k.arg == emojiCat ? th.accent : col));
         c.drawText(label, cx, baseline(cy) + (letter && arabic ? 1.5f * dp : 0), text);
-        if (k.alts != null && k.alts.length > 0 && Character.isDigit(k.alts[0].charAt(0)) && mode == MODE_KEYS && !symbols) {
+        // في العربية يظهر حرف Shift في ويندوز صغيرًا في الزاوية، كما على مفاتيح الحاسوب
+        if (k.alts != null && k.alts.length > 0 && (arabic || Character.isDigit(k.alts[0].charAt(0))) && mode == MODE_KEYS && !symbols
+                && !".".equals(k.label) && !"،".equals(k.label)) {
             text.setTypeface(medium);
-            text.setTextSize(10 * dp);
+            text.setTextSize(9.5f * dp);
             text.setColor(Theme.a(th.text, 0x80));
-            c.drawText(k.alts[0], r.right - 7 * dp, r.top + dy + 12 * dp, text);
+            c.drawText(Layouts.show(k.alts[0]), r.right - 7 * dp, r.top + dy + 12 * dp, text);
         }
     }
 
@@ -777,7 +779,7 @@ final class KeyboardView extends View {
                 fill.setColor(th.accent);
                 c.drawRoundRect(r, 10 * dp, 10 * dp, fill);
             }
-            String s = shift > 0 && !arabic ? p.alts[i].toUpperCase() : p.alts[i];
+            String s = Layouts.show(shift > 0 && !arabic ? p.alts[i].toUpperCase() : p.alts[i]);
             text.setTypeface(bold);
             text.setTextSize((s.length() > 1 ? 17 : 21) * dp * ts());
             text.setColor(i == p.altSel ? onColor(th.accent) : th.text);

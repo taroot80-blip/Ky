@@ -106,6 +106,7 @@ public final class KiboardService extends InputMethodService {
         view.extra = Prefs.of(this).getInt("extra", Prefs.get(this, Prefs.TASHKEEL) ? 1 : 0);
         view.menuOpen = false;
         view.fontMenu = false;
+        view.refreshUserFont();
         view.setFont(Prefs.of(this).getString("font", "tajawal"));
         view.tall = Prefs.get(this, Prefs.TALL);
         view.scale = Prefs.of(this).getFloat("scale", 1f);

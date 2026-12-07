@@ -60,9 +60,11 @@ final class KeyboardView extends View {
             icon = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private Typeface bold, medium;
-    static final String[] FONT_IDS = {"tajawal", "cairo", "naskh"};
-    static final String[] FONT_NAMES = {"تجوال", "القاهرة", "النسخ"};
-    private final Typeface[] fontPreview = new Typeface[FONT_IDS.length];
+    // الخط الرابع «فاطمة» يضيفه المستخدم من هاتفه، فلا يكون داخل التطبيق المنشور
+    private static final String[] BASE_IDS = {"tajawal", "cairo", "naskh"};
+    private static final String[] BASE_NAMES = {"تجوال", "القاهرة", "النسخ"};
+    String[] FONT_IDS = BASE_IDS, FONT_NAMES = BASE_NAMES;
+    private Typeface[] fontPreview = new Typeface[4];
     String fontId = "tajawal";
     boolean fontMenu;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -117,7 +119,8 @@ final class KeyboardView extends View {
         super(s);
         svc = s;
         dp = getResources().getDisplayMetrics().density;
-        for (int i = 0; i < FONT_IDS.length; i++) fontPreview[i] = load(FONT_IDS[i] + "-700", Typeface.DEFAULT_BOLD);
+        for (int i = 0; i < BASE_IDS.length; i++) fontPreview[i] = load(BASE_IDS[i] + "-700", Typeface.DEFAULT_BOLD);
+        refreshUserFont();
         bold = fontPreview[0];
         medium = load("tajawal-500", Typeface.DEFAULT);
         for (int i = 0; i < TOOLS; i++) toolRects[i] = new RectF();
@@ -305,6 +308,23 @@ final class KeyboardView extends View {
 
     // ———————————————————— ما يغيّره الخادم ————————————————————
 
+    static java.io.File userFontFile(Context c) { return new java.io.File(c.getFilesDir(), "fonts/user.otf"); }
+
+    /** يضيف «فاطمة» إلى قائمة الخطوط إن أضافه المستخدم من هاتفه. */
+    void refreshUserFont() {
+        java.io.File f = userFontFile(svc);
+        Typeface t = null;
+        if (f.exists()) try { t = Typeface.createFromFile(f); } catch (Exception ignored) {}
+        if (t != null) {
+            fontPreview[3] = t;
+            FONT_IDS = new String[]{"tajawal", "cairo", "naskh", "user"};
+            FONT_NAMES = new String[]{"تجوال", "القاهرة", "النسخ", "فاطمة"};
+        } else {
+            FONT_IDS = BASE_IDS;
+            FONT_NAMES = BASE_NAMES;
+        }
+    }
+
     private Typeface load(String name, Typeface fallback) {
         try { return Typeface.createFromAsset(svc.getAssets(), "fonts/" + name + ".ttf"); }
         catch (Exception e) { return fallback; }
@@ -316,7 +336,7 @@ final class KeyboardView extends View {
         if (i < 0) { i = 0; id = FONT_IDS[0]; }
         fontId = id;
         bold = fontPreview[i];
-        medium = load(id + "-500", Typeface.DEFAULT);
+        medium = "user".equals(id) ? fontPreview[i] : load(id + "-500", Typeface.DEFAULT);
         invalidate();
     }
 

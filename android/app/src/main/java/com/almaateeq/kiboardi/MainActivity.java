@@ -42,6 +42,40 @@ public final class MainActivity extends Activity {
     private TextView[] stepState = new TextView[3];
     private int animIndex;
     private final Swatch[] swatches = new Swatch[4];
+    private static final int PICK_FONT = 11;
+    private TextView fontBtn;
+
+    private String fontLabel() {
+        return KeyboardView.userFontFile(this).exists()
+                ? "✓ خط فاطمة مضاف — المس لتبديل الملف" : "أضف خط فاطمة من هاتفك (ملف otf أو ttf)";
+    }
+
+    /** ينسخ ملف الخط إلى داخل التطبيق ويتحقق أنه خط صالح، ثم يجعله خط الحروف. */
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != PICK_FONT || result != RESULT_OK || data == null || data.getData() == null) return;
+        java.io.File dest = KeyboardView.userFontFile(this);
+        java.io.File tmp = new java.io.File(dest.getParentFile(), "user.tmp");
+        try {
+            dest.getParentFile().mkdirs();
+            try (java.io.InputStream in = getContentResolver().openInputStream(data.getData());
+                 java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+            Typeface test = Typeface.createFromFile(tmp);
+            if (test == null || test == Typeface.DEFAULT) throw new IllegalArgumentException();
+            if (!tmp.renameTo(dest)) throw new java.io.IOException();
+            Prefs.of(this).edit().putString("font", "user").apply();
+            fontBtn.setText(fontLabel());
+            Toast.makeText(this, "أُضيف خط فاطمة وصار خط الحروف ✓", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            tmp.delete();
+            Toast.makeText(this, "هذا الملف ليس خطًا صالحًا. اختر ملف otf أو ttf", Toast.LENGTH_LONG).show();
+        }
+    }
     private final PathInterpolator easeOut = new PathInterpolator(0.23f, 1f, 0.32f, 1f);
 
     @Override
@@ -127,6 +161,13 @@ public final class MainActivity extends Activity {
         LinearLayout autoCard = card();
         toggle(autoCard, "ليلي ونهاري تلقائيًا", "يتبدّل الشكل المختار بين الليلي والنهاري مع وضع الهاتف", Prefs.AUTO_NIGHT);
         addCard(autoCard);
+        fontBtn = button(fontLabel(), 0xFF3D2C1B, CREAM);
+        fontBtn.setOnClickListener(v -> {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            try { startActivityForResult(pick, PICK_FONT); }
+            catch (Exception e) { Toast.makeText(this, "لم يُفتح مدير الملفات", Toast.LENGTH_SHORT).show(); }
+        });
+        add(fontBtn);
 
         section("الخيارات");
         LinearLayout opts = card();
@@ -160,7 +201,7 @@ public final class MainActivity extends Activity {
         section("شريط الأدوات");
         TextView help = text("🎤 المايك   ↶ تراجع   ↷ إعادة   ⧉ نسخ (مطوّلًا: قص)   📋 لصق   ⬚ تحديد الكل   🗒 الحافظة   حَ التشكيل   ⚙ الإعدادات   ⌄ اضغطه لطيّ اللوحة وفردها، واسحبه إلى الأعلى أو الأسفل لتكبيرها وتصغيرها\n"
                 + "زر اللغة يمين المسافة مكتوب عليه EN أو عربي. "
-                + "والنقاط الثلاث ⋯ في شريط الكلمات تختار ما يظهر فوق الحروف: الحركات، أو الهمزات (أ إ آ ء ئ ؤ ٱ)، أو الأرقام، أو بلا شريط، و«خ» لاختيار خط الحروف: تجوال أو القاهرة أو النسخ. "
+                + "والنقاط الثلاث ⋯ في شريط الكلمات تختار ما يظهر فوق الحروف: الحركات، أو الهمزات (أ إ آ ء ئ ؤ ٱ)، أو الأرقام، أو بلا شريط، و«خ» لاختيار خط الحروف: تجوال أو القاهرة أو النسخ، أو فاطمة بعد إضافته. "
                 + "اسحب إصبعك على المسافة لتحريك المؤشر، واضغط عليها مطوّلًا لتبديل لوحة المفاتيح. "
                 + "واضغط مطوّلًا على الحرف لترى أشكاله: ا ← أ إ آ، وي ← ئ ى، ول ← لا.", 14, medium, 0xD9FFF3DC);
         help.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);

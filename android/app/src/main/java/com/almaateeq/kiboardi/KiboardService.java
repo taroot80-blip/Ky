@@ -37,6 +37,8 @@ public final class KiboardService extends InputMethodService {
     private ClipStore clips;
     private ClipboardManager cm;
     private SpeechRecognizer recognizer;
+    private boolean micOn;
+    private final Runnable relisten = this::listenOnce;
     private final Handler h = new Handler(Looper.getMainLooper());
     private boolean privateField, noSuggest, capSentences;
     private boolean autoSpaced;
@@ -497,6 +499,16 @@ public final class KiboardService extends InputMethodService {
             if (!switchToVoiceIme()) view.flash("لا توجد خدمة تعرّف على الكلام في الهاتف");
             return;
         }
+        micOn = true;
+        listenOnce();
+    }
+
+    /**
+     * جولة استماع واحدة. ما دام المايك مفتوحًا تبدأ جولة جديدة بعد كل جملة أو سكتة،
+     * فيبقى يسمع ويكتب حتى يضغط المستخدم زر الإيقاف.
+     */
+    private void listenOnce() {
+        if (!micOn) return;
         destroyRecognizer();
         recognizer = SpeechRecognizer.createSpeechRecognizer(this);
         recognizer.setRecognitionListener(new RecognitionListener() {
@@ -506,6 +518,14 @@ public final class KiboardService extends InputMethodService {
             @Override public void onBufferReceived(byte[] b) {}
             @Override public void onEndOfSpeech() {}
             @Override public void onError(int error) {
+                // السكتة أو عدم فهم كلمة لا يوقف المايك: نعود للاستماع مباشرة
+                if (micOn && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                        || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT)) {
+                    destroyRecognizer();
+                    h.postDelayed(relisten, 150);
+                    return;
+                }
+                micOn = false;
                 view.setListening(false, null);
                 String msg;
                 switch (error) {
@@ -521,9 +541,10 @@ public final class KiboardService extends InputMethodService {
             }
             @Override public void onResults(Bundle b) {
                 ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                view.setListening(false, null);
                 if (r != null && !r.isEmpty()) commitSpoken(r.get(0));
                 destroyRecognizer();
+                if (micOn) { view.setListening(true, ""); h.postDelayed(relisten, 100); }
+                else view.setListening(false, null);
             }
             @Override public void onPartialResults(Bundle b) {
                 ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -538,6 +559,10 @@ public final class KiboardService extends InputMethodService {
         in.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
         in.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         in.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        // مهلة أطول للسكوت قبل أن تُعدّ الجملة منتهية (تحترمها بعض خدمات الكلام)
+        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
+        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
+        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L);
         view.setListening(true, "");
         recognizer.startListening(in);
     }
@@ -551,6 +576,8 @@ public final class KiboardService extends InputMethodService {
     }
 
     void stopListening() {
+        micOn = false;
+        h.removeCallbacks(relisten);
         if (recognizer != null) recognizer.stopListening();
         if (view != null && view.listening) view.setListening(false, null);
     }

@@ -177,13 +177,11 @@ public final class FloatService extends Service {
     }
 
     private void openPicker() {
-        // الرجوع المباشر إلى كيبوردي، وإلا فقائمة لوحات المفاتيح
+        // الرجوع المباشر إلى كيبوردي؛ وإلا يُفتح تطبيق كيبوردي وتظهر فيه قائمة اختيار اللوحة
         if (SwitchAccess.switchToKiboardi(this)) { h.postDelayed(this::update, 300); return; }
-        android.widget.Toast.makeText(this, "للرجوع بلمسة واحدة: فعّل «رجوع كيبوردي» من إعدادات كيبوردي",
-                android.widget.Toast.LENGTH_LONG).show();
-        Intent i = new Intent(this, PickActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
-        startActivity(i);
+        Intent i = new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_SWITCH, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        try { startActivity(i); } catch (Exception ignored) {}
     }
 
     /** يظهر النتوء إذا كانت اللوحة النشطة غير كيبوردي (ومع ظهور لوحة المفاتيح متى أمكن معرفته). */

@@ -35,6 +35,9 @@ import java.util.List;
 /** شاشة التهيئة والإعدادات: ثلاث خطوات للتشغيل، ثم مفاتيح الخيارات وحقل للتجربة. */
 public final class MainActivity extends Activity {
     static final String EXTRA_ASK_MIC = "ask_mic";
+    static final String EXTRA_SWITCH = "switch_ime";
+    /** فُتح التطبيق من النتوء: تظهر قائمة اللوحات، وبعد اختيار كيبوردي يعود المستخدم إلى ما كان فيه. */
+    private int switchStage;
     private static final int GOLD = 0xFFF2B632, CREAM = 0xFFFFF3DC, INK = 0xFF1A120B, GREEN = 0xFF22C55E, RED = 0xFFEF4444;
 
     private float dp;
@@ -106,12 +109,14 @@ public final class MainActivity extends Activity {
         }
         build();
         if (getIntent().getBooleanExtra(EXTRA_ASK_MIC, false)) askMic();
+        if (getIntent().getBooleanExtra(EXTRA_SWITCH, false)) switchStage = 1;
     }
 
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         if (i.getBooleanExtra(EXTRA_ASK_MIC, false)) askMic();
+        if (i.getBooleanExtra(EXTRA_SWITCH, false)) { switchStage = 1; if (hasWindowFocus()) onWindowFocusChanged(true); }
     }
 
     @Override
@@ -176,7 +181,22 @@ public final class MainActivity extends Activity {
     }
 
     @Override
-    public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) refreshSteps(); }
+    public void onWindowFocusChanged(boolean f) {
+        super.onWindowFocusChanged(f);
+        if (!f) return;
+        refreshSteps();
+        if (switchStage == 1) {
+            switchStage = 2;
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showInputMethodPicker();
+        } else if (switchStage == 2) {
+            // أُغلقت القائمة: إن صارت كيبوردي هي اللوحة نرجع إلى التطبيق السابق، وإلا نبقى في الإعدادات
+            switchStage = 0;
+            String cur = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+            if (cur != null && cur.startsWith(getPackageName() + "/")) moveTaskToBack(true);
+            else Toast.makeText(this, "لم تُختر كيبوردي. اضغط «اختر اللوحة» في الخطوة 2", Toast.LENGTH_LONG).show();
+        }
+    }
 
     // ———————————————————— البناء ————————————————————
 

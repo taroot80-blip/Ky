@@ -175,7 +175,8 @@ final class KeyboardView extends View {
         float b;
         // شريط أندرويد أسفل اللوحة (الكرة الأرضية وسهم الإخفاء) يُترك له مكانه حتى لا يغطي المفاتيح
         if (Build.VERSION.SDK_INT >= 30)
-            b = in.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.captionBar()).bottom;
+            // نصف ارتفاع الشريط يكفي لإبعاد المفاتيح عن الكرة الأرضية وسهم الإخفاء دون رفعها كثيرًا
+            b = in.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.captionBar()).bottom * 0.45f;
         else b = in.getSystemWindowInsetBottom();
         if (b != bottomInset) { bottomInset = b; requestLayout(); }
         return in;
@@ -1011,8 +1012,8 @@ final class KeyboardView extends View {
             h.postDelayed(p.repeatRun, 420);
             return;
         }
-        boolean hasLong = (k.alts != null && k.alts.length > 0) || k.code == Layouts.SPACE || k.code == Layouts.LANG
-                || k.code == CLIP || k.code == Layouts.EMOJI;
+        // زر اللغة وزر الوجوه بلا ضغط مطوّل، فلا تُفتح الإعدادات خطأً؛ للإعدادات زر الترس
+        boolean hasLong = (k.alts != null && k.alts.length > 0) || k.code == Layouts.SPACE || k.code == CLIP;
         if (hasLong) {
             p.longRun = () -> longPress(p);
             h.postDelayed(p.longRun, k.code == Layouts.SPACE ? 550 : 330);

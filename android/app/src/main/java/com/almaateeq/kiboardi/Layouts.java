@@ -19,6 +19,7 @@ final class Layouts {
         final RectF r = new RectF();
         long releasedAt;      // لتلاشي الوهج بعد الرفع
         boolean down;
+        boolean split;        // مفتاح النقطة: نصفه العلوي نقطة، والسفلي يُخفي اللوحة
 
         Key(String label, String text, int code, float w) {
             this.label = label; this.text = text; this.code = code; this.w = w;
@@ -86,6 +87,7 @@ final class Layouts {
         Key dot = k(".", "؟", "!", "…", ":", "'", "\"", "-");
         s.add(new Key(dot.label, dot.text, 0, 1.5f));
         s.get(s.size() - 1).alts = dot.alts;
+        s.get(s.size() - 1).split = true;
         s.add(f("", ENTER, 1.5f));
         rows.add(s);
         return rows;
@@ -143,6 +145,7 @@ final class Layouts {
         Key dot = k(".", ",", "?", "!", "'", "\"", ":", ";", "-");
         s.add(new Key(dot.label, dot.text, 0, 1.5f));
         s.get(s.size() - 1).alts = dot.alts;
+        s.get(s.size() - 1).split = true;
         s.add(f("", ENTER, 1.5f));
         rows.add(s);
         return rows;

@@ -204,8 +204,10 @@ final class KeyboardView extends View {
         y += toolbarH;
         stripRect.set(0, y, W, y + stripH);
         // النقاط العمودية بعيدة عن حافة الهاتف المستديرة، وبجوارها زر الوجوه ثابتًا
-        float edge = 12 * dp, dw = 34 * dp, ew = 42 * dp;
-        dotsRect.set(W - edge - dw, y, W - edge, y + stripH);
+        // منتصف النقاط فوق منتصف زر الفتحة (أول خانة من اليمين في صف الحركات) تمامًا
+        float dw = 34 * dp, ew = 42 * dp;
+        float fathaX = W - (W / Math.max(1, extraItems().length)) / 2f;
+        dotsRect.set(fathaX - dw / 2, y, fathaX + dw / 2, y + stripH);
         emojiRect.set(dotsRect.left - ew, y, dotsRect.left, y + stripH);
         float right = emojiRect.left, sw = right / 3f;
         // الاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره
@@ -231,7 +233,7 @@ final class KeyboardView extends View {
             maxU = Math.max(maxU, u);
         }
         float unit = (W - 4 * dp) / Math.max(1, maxU);
-        float gx = 3 * dp, gy = 4.5f * dp;
+        float gx = 1.5f * dp, gy = 4.5f * dp; // فراغ أضيق بين المفاتيح فتعرض
         float ry = y + pad * 0.5f;
         // صفوف الحروف العربية تملأ عرض الشاشة كله، وبقية الصفوف كما هي
         boolean fill = arabic && mode == MODE_KEYS && !symbols && !numericOnly;
@@ -462,7 +464,7 @@ final class KeyboardView extends View {
         // فقاعة الحرف المضغوط
         if (ptrs.size() == 1) {
             Ptr p = ptrs.valueAt(0);
-            if (p.region == 0 && p.key != null && p.alts == null && p.key.isLetter() && mode == MODE_KEYS) drawPreview(c, p.key);
+            if (p.region == 0 && p.key != null && p.alts == null && p.key.isLetter() && !p.key.split && mode == MODE_KEYS) drawPreview(c, p.key);
         }
         if (popupOwner != null && popupOwner.alts != null) drawAlts(c, popupOwner);
 
@@ -692,6 +694,24 @@ final class KeyboardView extends View {
         RectF r = k.r;
         float cx = r.centerX(), cy = r.centerY() + dy;
         int col = enter ? th.enterText : th.text;
+        if (k.split) {
+            // النقطة في النصف العلوي، وسهم إخفاء اللوحة في النصف السفلي
+            float hq = r.height() / 4f;
+            text.setTypeface(bold);
+            text.setTextSize(19 * dp * ts());
+            text.setColor(col);
+            c.drawText(k.label, cx, baseline(cy - hq), text);
+            fill.setColor(Theme.a(th.border, 0x70));
+            c.drawRect(r.left + 8 * dp, cy - 0.5f * dp, r.right - 8 * dp, cy + 0.5f * dp, fill);
+            icon.setColor(Theme.a(col, 0xCC));
+            icon.setStyle(Paint.Style.STROKE);
+            icon.setStrokeWidth(2 * dp);
+            icon.setPathEffect(null);
+            float w = 6 * dp, yy = cy + hq;
+            c.drawLine(cx - w, yy - w / 2, cx, yy + w / 2, icon);
+            c.drawLine(cx, yy + w / 2, cx + w, yy - w / 2, icon);
+            return;
+        }
         switch (k.code) {
             case Layouts.DEL: drawKeyIcon(c, 0, cx, cy, col); return;
             case Layouts.SHIFT: drawKeyIcon(c, 1, cx, cy, shift > 0 ? th.accent : col); return;
@@ -995,7 +1015,7 @@ final class KeyboardView extends View {
         // لمسة جديدة تُنهي المفتاح السابق فورًا، فتبقى الكتابة السريعة بإصبعين صحيحة
         for (int i = ptrs.size() - 1; i >= 0; i--) {
             Ptr o = ptrs.valueAt(i);
-            if (o.region == 0 && o.key != null && o.key.isLetter() && o.alts == null && !o.longFired) {
+            if (o.region == 0 && o.key != null && o.key.isLetter() && !o.key.split && o.alts == null && !o.longFired) {
                 fire(o.key);
                 release(o);
                 ptrs.removeAt(i);
@@ -1052,7 +1072,8 @@ final class KeyboardView extends View {
             return;
         }
         // زر اللغة وزر الوجوه بلا ضغط مطوّل، فلا تُفتح الإعدادات خطأً؛ للإعدادات زر الترس
-        boolean hasLong = (k.alts != null && k.alts.length > 0) || k.code == Layouts.SPACE || k.code == CLIP;
+        boolean hasLong = ((k.alts != null && k.alts.length > 0) && !(k.split && p.downY > k.r.centerY()))
+                || k.code == Layouts.SPACE || k.code == CLIP;
         if (hasLong) {
             p.longRun = () -> longPress(p);
             h.postDelayed(p.longRun, k.code == Layouts.SPACE ? 550 : 330);
@@ -1198,7 +1219,8 @@ final class KeyboardView extends View {
                     String s = p.alts[p.altSel];
                     svc.onText(shift > 0 && !arabic ? s.toUpperCase() : s);
                 } else if (!p.longFired && !p.moved && p.key.code != Layouts.DEL) {
-                    fire(p.key);
+                    if (p.key.split && p.downY > p.key.r.centerY()) svc.hideKeyboard();
+                    else fire(p.key);
                 }
             }
         } else {

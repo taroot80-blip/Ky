@@ -337,6 +337,9 @@ public final class KiboardService extends InputMethodService {
         }
     }
 
+    /** النصف السفلي من مفتاح النقطة: يُنزل اللوحة ويخفيها. */
+    void hideKeyboard() { requestHideSelf(0); }
+
     void onLongSpace() {
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.showInputMethodPicker();

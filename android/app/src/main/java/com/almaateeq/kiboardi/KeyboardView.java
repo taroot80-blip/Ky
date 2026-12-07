@@ -233,13 +233,18 @@ final class KeyboardView extends View {
         float unit = (W - 4 * dp) / Math.max(1, maxU);
         float gx = 3 * dp, gy = 4.5f * dp;
         float ry = y + pad * 0.5f;
+        // صفوف الحروف العربية تملأ عرض الشاشة كله، وبقية الصفوف كما هي
+        boolean fill = arabic && mode == MODE_KEYS && !symbols && !numericOnly;
+        int ri = 0;
         for (List<Key> r : rows) {
             float u = 0;
             for (Key k : r) u += k.w;
-            float x = 2 * dp + (maxU - u) * unit / 2f;
+            boolean letterRow = fill && ri++ < rows.size() - 1;
+            float rowUnit = letterRow ? (W - 4 * dp) / u : unit;
+            float x = letterRow ? 2 * dp : 2 * dp + (maxU - u) * unit / 2f;
             for (Key k : r) {
-                k.r.set(x + gx, ry + gy, x + k.w * unit - gx, ry + rowH - gy);
-                x += k.w * unit;
+                k.r.set(x + gx, ry + gy, x + k.w * rowUnit - gx, ry + rowH - gy);
+                x += k.w * rowUnit;
             }
             ry += rowH;
         }

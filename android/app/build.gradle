@@ -11,21 +11,43 @@ android {
         applicationId 'com.almaateeq.kiboardi'
         minSdk 26
         targetSdk 36
-        versionCode 20
-        versionName '2.9'
+        versionCode 21
+        versionName '3.0'
     }
+    // التوقيع: المجانية دائمًا بمفتاح التثبيت المباشر فتُحدَّث فوق نفسها؛
+    // ونسخة البيع بمفتاح الرفع من أسرار المستودع إن وُجد
     signingConfigs {
-        release {
-            storeFile rootProject.file(play ? System.getenv('KS_FILE') : 'sideload.p12')
-            storePassword play ? System.getenv('KS_PASSWORD') : 'sideload'
-            keyAlias play ? System.getenv('KS_ALIAS') : 'sideload'
-            keyPassword play ? System.getenv('KS_PASSWORD') : 'sideload'
+        sideload {
+            storeFile rootProject.file('sideload.p12')
+            storePassword 'sideload'
+            keyAlias 'sideload'
+            keyPassword 'sideload'
+        }
+        if (play) {
+            upload {
+                storeFile rootProject.file(System.getenv('KS_FILE'))
+                storePassword System.getenv('KS_PASSWORD')
+                keyAlias System.getenv('KS_ALIAS')
+                keyPassword System.getenv('KS_PASSWORD')
+            }
+        }
+    }
+    // نسختان: free للتوزيع المجاني الشخصي (كما كانت)، وplay نسخة البيع على Google Play
+    flavorDimensions 'dist'
+    productFlavors {
+        free {
+            dimension 'dist'
+            signingConfig signingConfigs.sideload
+        }
+        play {
+            dimension 'dist'
+            applicationIdSuffix '.pro'
+            signingConfig play ? signingConfigs.upload : signingConfigs.sideload
         }
     }
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

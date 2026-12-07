@@ -18,21 +18,21 @@ jobs:
       - name: Build
         working-directory: android
         env:
-          KS_B64: ${{ secrets.KS_B64 }}
           KS_PASSWORD: ${{ secrets.KS_PASSWORD }}
           KS_ALIAS: kiboardi
           KS_FILE: kiboardi-upload.jks
         run: |
           mkdir -p ../out
-          if [ -n "$KS_B64" ] && [ -n "$KS_PASSWORD" ]; then
-            echo "$KS_B64" | tr -d ' \r\n' | base64 -d > kiboardi-upload.jks
-            gradle :app:assembleRelease :app:bundleRelease --no-daemon
-            cp app/build/outputs/bundle/release/app-release.aab ../out/kiboardi.aab
+          # ملف مفتاح الرفع في المستودع محمي بكلمة سر؛ وكلمة السر وحدها في أسرار المستودع (KS_PASSWORD)
+          if [ -n "$KS_PASSWORD" ]; then
+            gradle :app:assembleFreeRelease :app:assemblePlayRelease :app:bundlePlayRelease --no-daemon
+            cp app/build/outputs/bundle/playRelease/app-play-release.aab ../out/kiboardi-play.aab
           else
-            unset KS_PASSWORD KS_B64
-            gradle :app:assembleRelease --no-daemon
+            unset KS_PASSWORD
+            gradle :app:assembleFreeRelease :app:assemblePlayRelease --no-daemon
           fi
-          cp app/build/outputs/apk/release/app-release.apk ../out/kiboardi.apk
+          cp app/build/outputs/apk/free/release/app-free-release.apk ../out/kiboardi.apk
+          cp app/build/outputs/apk/play/release/app-play-release.apk ../out/kiboardi-play.apk
           ls -la ../out
       - uses: actions/upload-artifact@v4
         with: { name: kiboardi-apk, path: out/ }

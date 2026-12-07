@@ -196,7 +196,7 @@ public final class FloatService extends Service {
 
     private void openPicker() {
         // الرجوع المباشر إلى كيبوردي؛ وإلا يُفتح تطبيق كيبوردي وتظهر فيه قائمة اختيار اللوحة
-        if (SwitchAccess.switchToKiboardi(this)) { h.postDelayed(this::update, 300); return; }
+        if (Flavor.switchDirect(this)) { h.postDelayed(this::update, 300); return; }
         Intent i = new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_SWITCH, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         try { startActivity(i); } catch (Exception ignored) {}

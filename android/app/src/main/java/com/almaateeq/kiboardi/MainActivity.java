@@ -155,6 +155,7 @@ public final class MainActivity extends Activity {
             Prefs.of(this).edit().putBoolean(FloatService.PREF, on).apply();
             if (!on) { FloatService.stop(this); return; }
             if (!android.provider.Settings.canDrawOverlays(this)) {
+                if (Flavor.SALE) { overlayDisclosure(); return; }
                 Toast.makeText(this, "اسمح لكيبوردي بالظهور فوق التطبيقات ثم ارجع", Toast.LENGTH_LONG).show();
                 startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         android.net.Uri.parse("package:" + getPackageName())));
@@ -163,6 +164,7 @@ public final class MainActivity extends Activity {
         row.addView(tabSwitch);
         row.setOnClickListener(v -> tabSwitch.toggle());
         parent.addView(row);
+        if (!Flavor.HAS_ACCESS) return;
         accBtn = button("", 0xFF3D2C1B, CREAM);
         accBtn.setText(accLabel());
         accBtn.setOnClickListener(v -> {
@@ -176,8 +178,35 @@ public final class MainActivity extends Activity {
 
     private TextView accBtn;
 
+    /** إفصاح واضح قبل طلب إذن «الظهور فوق التطبيقات»، كما تطلب سياسة Google Play. */
+    private void overlayDisclosure() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("إذن الظهور فوق التطبيقات")
+                .setMessage("يحتاج «النتوء» إلى هذا الإذن ليعرض زرًا صغيرًا على حافة الشاشة حين تستعمل لوحة مفاتيح أخرى، "
+                        + "فتلمسه لتعود إلى كيبوردي.\n\n"
+                        + "لا يقرأ هذا الإذن ما على الشاشة ولا ما تكتبه، ولا يجمع أي بيانات. "
+                        + "ويبقى في شريط الإشعارات إشعار صغير ما دام النتوء يعمل. وتستطيع إيقافه متى شئت من هذا الخيار.")
+                .setPositiveButton("متابعة إلى الإذن", (d, w) -> startActivity(new Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + getPackageName()))))
+                .setNegativeButton("ليس الآن", (d, w) -> {
+                    Prefs.of(this).edit().putBoolean(FloatService.PREF, false).apply();
+                    if (tabSwitch != null) tabSwitch.setChecked(false);
+                })
+                .setOnCancelListener(d -> {
+                    Prefs.of(this).edit().putBoolean(FloatService.PREF, false).apply();
+                    if (tabSwitch != null) tabSwitch.setChecked(false);
+                })
+                .show();
+    }
+
+    private String versionName() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (Exception e) { return ""; }
+    }
+
     private String accLabel() {
-        return SwitchAccess.enabled() ? "✓ الرجوع بلمسة على النتوء يعمل"
+        return Flavor.accessEnabled() ? "✓ الرجوع بلمسة على النتوء يعمل"
                 : "فعّل الرجوع بلمسة: «رجوع كيبوردي» في إمكانية الوصول";
     }
 
@@ -320,6 +349,24 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "مُسحت الكلمات المحفوظة", Toast.LENGTH_SHORT).show();
         });
         add(forget);
+
+        if (Flavor.SALE) {
+            section("التواصل");
+            TextView contact = button("تواصل مع المطوّر", GOLD, INK);
+            contact.setOnClickListener(v -> {
+                Intent mail = new Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:" + Flavor.CONTACT))
+                        .putExtra(Intent.EXTRA_SUBJECT, "كيبوردي — " + versionName());
+                try { startActivity(mail); }
+                catch (Exception e) { Toast.makeText(this, Flavor.CONTACT, Toast.LENGTH_LONG).show(); }
+            });
+            add(contact);
+            TextView privacy = button("سياسة الخصوصية", 0xFF3D2C1B, CREAM);
+            privacy.setOnClickListener(v -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Flavor.PRIVACY))); }
+                catch (Exception ignored) {}
+            });
+            add(privacy);
+        }
 
         TextView credit = text("قاموس الكلمات من مشروع wordfreq (رخصة CC BY-SA 4.0)، والخطوط تجوال والقاهرة ونوتو نسخ والمركزي Markazi Text (رخصة OFL).", 12, medium, 0x80FFF3DC);
         credit.setGravity(Gravity.CENTER);

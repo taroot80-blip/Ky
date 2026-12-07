@@ -81,11 +81,13 @@ final class Layouts {
         // زر تبديل اللوحة في موضع كرة أندرويد، وزر اللغة بعد المسافة
         s.add(f("?123", SYM, 1.5f));
         s.add(f("", SWITCH, 1f));
-        // زر اللغة يسار المسافة، بعيدًا عن سهم الإخفاء الذي يضعه أندرويد أسفل اليمين
+        // زر اللغة يمين المسافة قريبًا من الوسط، فيبعد عن كرة أندرويد يسارًا وعن سهم الإخفاء يمينًا
         s.add(k("،", "؛", "؟", "!", ",", ":", "\""));
+        s.add(f("العربية", SPACE, 4f));
         s.add(f("", LANG, 1.5f));
-        s.add(f("العربية", SPACE, 4.5f));
-        s.add(k(".", "؟", "!", "…", ":", "'", "\"", "-"));
+        Key dot = k(".", "؟", "!", "…", ":", "'", "\"", "-");
+        s.add(new Key(dot.label, dot.text, 0, 1.5f));
+        s.get(s.size() - 1).alts = dot.alts;
         s.add(f("", ENTER, 1.5f));
         rows.add(s);
         return rows;
@@ -138,9 +140,11 @@ final class Layouts {
         List<Key> s = new ArrayList<>();
         s.add(f("?123", SYM, 1.5f));
         s.add(f("", SWITCH, 1f)); // تبديل لوحة المفاتيح تحت كرة أندرويد تمامًا
+        s.add(f("English", SPACE, 3f));
         s.add(f("", LANG, 1.5f));
-        s.add(f("English", SPACE, 3.5f));
-        s.add(k(".", ",", "?", "!", "'", "\"", ":", ";", "-"));
+        Key dot = k(".", ",", "?", "!", "'", "\"", ":", ";", "-");
+        s.add(new Key(dot.label, dot.text, 0, 1.5f));
+        s.get(s.size() - 1).alts = dot.alts;
         s.add(f("", ENTER, 1.5f));
         rows.add(s);
         return rows;
@@ -172,8 +176,8 @@ final class Layouts {
         List<Key> s = new ArrayList<>();
         s.add(f(arabic ? "أبج" : "ABC", ABC, 1.5f));
         s.add(k(arabic ? "،" : ",", "<", ">", "_"));
-        s.add(f("", LANG, 1.5f));
         s.add(f(arabic ? "العربية" : "English", SPACE, 3.5f));
+        s.add(f("", LANG, 1.5f));
         s.add(k(".", "…", "?", "!"));
         s.add(f("", ENTER, 1.5f));
         rows.add(s);

@@ -184,6 +184,7 @@ public final class KiboardService extends InputMethodService {
                 setLanguage(!view.arabic, true);
                 return;
             case Layouts.EMOJI: view.openMode(KeyboardView.MODE_EMOJI); return;
+            case Layouts.SWITCH: onLongSpace(); return;
             case Layouts.CLEAR:
                 clips.clear(); view.clipPage = 0; view.rebuild(); view.flash("مُسحت الحافظة"); return;
             case KeyboardView.CLIP: ic.commitText(text, 1); view.flash("لُصق ✓"); return;

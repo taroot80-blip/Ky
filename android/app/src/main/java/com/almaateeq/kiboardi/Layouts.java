@@ -7,7 +7,7 @@ import java.util.List;
 /** صفوف المفاتيح لكل لغة، وما يظهر عند الضغط المطوّل على كل حرف. */
 final class Layouts {
     static final int SHIFT = -1, DEL = -2, ENTER = -3, SYM = -4, LANG = -5, SPACE = -6,
-            ABC = -7, MORE = -8, EMOJI = -9, PREV = -10, NEXT = -11, CLEAR = -12, CAT = -13;
+            ABC = -7, MORE = -8, EMOJI = -9, SWITCH = -20, PREV = -10, NEXT = -11, CLEAR = -12, CAT = -13;
 
     static final class Key {
         final String label;   // ما يُرسم
@@ -62,7 +62,7 @@ final class Layouts {
         List<Key> s = new ArrayList<>();
         // زر اللغة بعد المسافة، بعيدًا عن كرة أندرويد في أسفل اليسار
         s.add(f("?123", SYM, 1.5f));
-        s.add(f("😊", EMOJI, 1f));
+        s.add(f("", SWITCH, 1f)); // تبديل لوحة المفاتيح تحت كرة أندرويد تمامًا
         s.add(k("،", "؛", "؟", "!", ",", ":", "\""));
         s.add(f("العربية", SPACE, 3.5f));
         s.add(f("", LANG, 1.5f));
@@ -108,7 +108,7 @@ final class Layouts {
         rows.add(c);
         List<Key> s = new ArrayList<>();
         s.add(f("?123", SYM, 1.5f));
-        s.add(f("😊", EMOJI, 1f));
+        s.add(f("", SWITCH, 1f)); // تبديل لوحة المفاتيح تحت كرة أندرويد تمامًا
         s.add(f("English", SPACE, 3.5f));
         s.add(f("", LANG, 1.5f));
         s.add(k(".", ",", "?", "!", "'", "\"", ":", ";", "-"));

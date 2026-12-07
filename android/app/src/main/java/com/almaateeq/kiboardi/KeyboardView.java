@@ -92,7 +92,7 @@ final class KeyboardView extends View {
     private List<List<Key>> rows = new ArrayList<>();
     private final RectF[] toolRects = new RectF[TOOLS];
     private final RectF[] tashRects = new RectF[10];
-    private final RectF dotsRect = new RectF();
+    private final RectF dotsRect = new RectF(), emojiRect = new RectF();
     private final RectF[] suggRects = new RectF[3];
     private final RectF stripRect = new RectF(), keysRect = new RectF();
     private int pressedTool = -1, pressedTash = -1, pressedSugg = -1;
@@ -163,7 +163,7 @@ final class KeyboardView extends View {
     private float totalHeight() {
         toolbarH = 44 * dp;
         stripH = 30 * dp;
-        tashH = 40 * dp;
+        tashH = 36 * dp;
         rowH = (tall ? 60 : 53) * dp * scale;
         pad = 6 * dp;
         if (folded) return toolbarH + bottomInset;
@@ -176,7 +176,8 @@ final class KeyboardView extends View {
         // شريط أندرويد أسفل اللوحة (الكرة الأرضية وسهم الإخفاء) يُترك له مكانه حتى لا يغطي المفاتيح
         if (Build.VERSION.SDK_INT >= 30)
             // نصف ارتفاع الشريط يكفي لإبعاد المفاتيح عن الكرة الأرضية وسهم الإخفاء دون رفعها كثيرًا
-            b = in.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.captionBar()).bottom * 0.45f;
+            // اللوحة تنزل إلى أسفل الشاشة، فيقع زر تبديل اللوحة تحت كرة أندرويد تمامًا
+            b = 0;
         else b = in.getSystemWindowInsetBottom();
         if (b != bottomInset) { bottomInset = b; requestLayout(); }
         return in;
@@ -202,12 +203,14 @@ final class KeyboardView extends View {
         for (int i = 0; i < TOOLS; i++) toolRects[i].set(i * tw, y, (i + 1) * tw, y + toolbarH);
         y += toolbarH;
         stripRect.set(0, y, W, y + stripH);
-        float dw = 44 * dp;
-        dotsRect.set(W - dw, y, W, y + stripH);
-        float sw = (W - dw) / 3f;
-        // النقاط الثلاث في أقصى اليمين، والاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره
+        // النقاط العمودية بعيدة عن حافة الهاتف المستديرة، وبجوارها زر الوجوه ثابتًا
+        float edge = 12 * dp, dw = 34 * dp, ew = 42 * dp;
+        dotsRect.set(W - edge - dw, y, W - edge, y + stripH);
+        emojiRect.set(dotsRect.left - ew, y, dotsRect.left, y + stripH);
+        float right = emojiRect.left, sw = right / 3f;
+        // الاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره
         suggRects[0].set(sw, y, 2 * sw, y + stripH);
-        suggRects[1].set(2 * sw, y, W - dw, y + stripH);
+        suggRects[1].set(2 * sw, y, right, y + stripH);
         suggRects[2].set(0, y, sw, y + stripH);
         y += stripH;
         if (showTashkeel()) {
@@ -350,7 +353,7 @@ final class KeyboardView extends View {
 
     /** خانات القائمة تبدأ من اليمين بجوار النقاط الثلاث. */
     private RectF chip(int i, int n) {
-        float right = dotsRect.left, mw = right / n, x1 = right - (i + 1) * mw;
+        float right = emojiRect.left, mw = right / n, x1 = right - (i + 1) * mw;
         return new RectF(x1, stripRect.top, x1 + mw, stripRect.bottom);
     }
 
@@ -511,6 +514,8 @@ final class KeyboardView extends View {
             c.drawText(s, getWidth() / 2f, baseline(y), text);
             return;
         }
+        drawEmojiButton(c);
+        drawDots(c);
         if (status != null && now - statusAt < 1600) {
             text.setTypeface(bold);
             text.setTextSize(15 * dp);
@@ -526,13 +531,6 @@ final class KeyboardView extends View {
                     getWidth() / 2f, baseline(y), text);
             return;
         }
-        // النقاط الثلاث
-        if (pressedSugg == -2 || menuOpen) {
-            fill.setColor(Theme.a(th.accent, menuOpen ? 0x40 : 0x60));
-            c.drawRoundRect(dotsRect.left + 5 * dp, dotsRect.top + 3 * dp, dotsRect.right - 5 * dp, dotsRect.bottom - 3 * dp, 9 * dp, 9 * dp, fill);
-        }
-        fill.setColor(menuOpen ? th.accent : th.textDim);
-        for (int i = -1; i <= 1; i++) c.drawCircle(dotsRect.centerX() + i * 7 * dp, dotsRect.centerY(), 2.3f * dp, fill);
         if (menuOpen && themeMenu) {
             // كل خانة تُرسم بألوان شكلها، فيرى المستخدم الشكل قبل اختياره
             for (int i = 0; i < Theme.ALL.length; i++) {
@@ -547,7 +545,7 @@ final class KeyboardView extends View {
                 stroke.setStrokeWidth((on ? 2.5f : 1f) * dp);
                 c.drawRoundRect(k, 9 * dp, 9 * dp, stroke);
                 text.setTypeface(bold);
-                text.setTextSize(12.5f * dp);
+                fitText(t.name, 12.5f, k.width() - 8 * dp);
                 text.setColor(t.text);
                 c.drawText(t.name, k.centerX(), baseline(k.centerY()), text);
             }
@@ -562,9 +560,11 @@ final class KeyboardView extends View {
                 c.drawRoundRect(r.left + 3 * dp, r.top + 3 * dp, r.right - 3 * dp, r.bottom - 3 * dp, 9 * dp, 9 * dp, fill);
                 // كل خط يُكتب اسمه بخطه نفسه
                 text.setTypeface(fontMenu ? fontPreview[i] : bold);
-                text.setTextSize((fontMenu ? 15 : (MENU_EXTRA[i] == -1 ? 17 : 12.5f)) * dp);
+                String lbl = fontMenu ? FONT_NAMES[i] : MENU[i];
+                // اسم الخيار يُصغَّر حتى يتسع داخل خانته
+                fitText(lbl, fontMenu ? 15 : (MENU_EXTRA[i] == -1 ? 17 : 12.5f), r.width() - 12 * dp);
                 text.setColor(on ? onColor(th.accent) : (MENU_EXTRA[i] < 0 && !fontMenu ? th.accent : th.text));
-                c.drawText(fontMenu ? FONT_NAMES[i] : MENU[i], r.centerX(), baseline(r.centerY()), text);
+                c.drawText(lbl, r.centerX(), baseline(r.centerY()), text);
             }
             return;
         }
@@ -587,11 +587,41 @@ final class KeyboardView extends View {
         }
     }
 
+    /** يضبط حجم الخط ليتسع النص في العرض المتاح، دون أن يكبر عن الحجم الأصلي. */
+    private void fitText(String s, float maxSp, float maxW) {
+        text.setTextSize(maxSp * dp);
+        float w = text.measureText(s);
+        if (w > maxW && w > 0) text.setTextSize(Math.max(8.5f * dp, maxSp * dp * maxW / w));
+    }
+
+    /** زر الوجوه ثابت في الشريط بجوار النقاط. */
+    private void drawEmojiButton(Canvas c) {
+        boolean on = mode == MODE_EMOJI;
+        if (on || pressedSugg == -3) {
+            fill.setColor(Theme.a(th.accent, on ? 0x45 : 0x60));
+            c.drawRoundRect(emojiRect.left + 4 * dp, emojiRect.top + 2 * dp, emojiRect.right - 4 * dp, emojiRect.bottom - 2 * dp, 9 * dp, 9 * dp, fill);
+        }
+        text.setTypeface(Typeface.DEFAULT);
+        text.setTextSize(18 * dp);
+        text.setColor(Color.WHITE);
+        c.drawText("😊", emojiRect.centerX(), baseline(emojiRect.centerY()), text);
+    }
+
+    /** نقاط عمودية بارزة تفتح القائمة. */
+    private void drawDots(Canvas c) {
+        fill.setColor(Theme.a(th.accent, pressedSugg == -2 ? 0x66 : (menuOpen ? 0x45 : 0x22)));
+        c.drawRoundRect(dotsRect.left + 4 * dp, dotsRect.top + 2 * dp, dotsRect.right - 4 * dp, dotsRect.bottom - 2 * dp, 9 * dp, 9 * dp, fill);
+        fill.setColor(menuOpen ? th.accent : th.text);
+        for (int i = -1; i <= 1; i++) c.drawCircle(dotsRect.centerX(), dotsRect.centerY() + i * 6.5f * dp, 2.5f * dp, fill);
+    }
+
     private void drawTashkeel(Canvas c) {
         String[] items = extraItems();
         for (int i = 0; i < items.length; i++) {
             RectF r = tashRects[i];
-            RectF k = new RectF(r.left + 2.5f * dp, r.top + 3 * dp, r.right - 2.5f * dp, r.bottom - 3 * dp);
+            // المربع أصغر قليلًا، قريب من حجم أزرار الحروف
+            float kw = Math.min(r.width() - 5 * dp, getWidth() / 12f), kx = r.centerX();
+            RectF k = new RectF(kx - kw / 2f, r.top + 3.5f * dp, kx + kw / 2f, r.bottom - 3.5f * dp);
             fill.setColor(i == pressedTash ? Theme.a(th.accent, 0x66) : Theme.a(th.func, 0xD9));
             c.drawRoundRect(k, 9 * dp, 9 * dp, fill);
             stroke.setColor(Theme.a(th.border, 0x80));
@@ -601,7 +631,7 @@ final class KeyboardView extends View {
             boolean combining = m.length() == 1 && (m.charAt(0) >= '\u064B' && m.charAt(0) <= '\u0655');
             String label = "\u0640".equals(m) ? "ـــ" : (combining ? "ـ" + m : m);
             text.setTypeface(bold);
-            text.setTextSize((extra == 1 ? 21 : 19) * dp * ts());
+            text.setTextSize((extra == 1 ? 19 : 17) * dp * ts());
             text.setColor(extra == 1 ? th.mark : th.text);
             c.drawText(label, k.centerX(), baseline(k.centerY()) + (extra == 1 ? 2 * dp : 0), text);
         }
@@ -660,6 +690,7 @@ final class KeyboardView extends View {
         switch (k.code) {
             case Layouts.DEL: drawKeyIcon(c, 0, cx, cy, col); return;
             case Layouts.SHIFT: drawKeyIcon(c, 1, cx, cy, shift > 0 ? th.accent : col); return;
+            case Layouts.SWITCH: drawKeyIcon(c, 4, cx, cy, col); return;
             case Layouts.LANG:
                 // زر اللغة واضح: اسم اللغة التي ينتقل إليها، بلون الإبراز
                 text.setTypeface(bold);
@@ -981,6 +1012,7 @@ final class KeyboardView extends View {
         } else if (y < stripRect.bottom) {
             p.region = 2;
             if (listening) pressedSugg = -1;
+            else if (emojiRect.contains(x, y)) pressedSugg = -3;
             else if (dotsRect.contains(x, y)) pressedSugg = -2;
             else if (menuOpen) { int m = chipAt(x, y); pressedSugg = m < 0 ? -1 : 10 + m; }
             else pressedSugg = indexIn(suggRects, x, y);
@@ -1128,7 +1160,10 @@ final class KeyboardView extends View {
             } else if (p.region == 2) {
                 if (listening) svc.stopListening();
                 else {
-                    if (pressedSugg == -2 && dotsRect.contains(x, y)) {
+                    if (pressedSugg == -3 && emojiRect.contains(x, y)) {
+                        menuOpen = fontMenu = themeMenu = false;
+                        openMode(mode == MODE_EMOJI ? MODE_KEYS : MODE_EMOJI);
+                    } else if (pressedSugg == -2 && dotsRect.contains(x, y)) {
                         menuOpen = !menuOpen;
                         fontMenu = themeMenu = false;
                     } else if (menuOpen) {

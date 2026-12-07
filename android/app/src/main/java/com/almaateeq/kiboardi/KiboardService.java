@@ -67,6 +67,7 @@ public final class KiboardService extends InputMethodService {
         seenForget = Prefs.of(this).getLong("forget", 0);
         cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) cm.addPrimaryClipChangedListener(clipListener);
+        FloatService.startIfEnabled(this);
     }
 
     @Override

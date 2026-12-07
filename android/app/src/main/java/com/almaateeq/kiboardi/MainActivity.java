@@ -115,7 +115,48 @@ public final class MainActivity extends Activity {
     }
 
     @Override
-    protected void onResume() { super.onResume(); refreshSteps(); }
+    protected void onResume() {
+        super.onResume();
+        refreshSteps();
+        // بعد الرجوع من إذن «الظهور فوق التطبيقات»
+        if (tabSwitch != null) {
+            boolean on = Prefs.of(this).getBoolean(FloatService.PREF, false) && android.provider.Settings.canDrawOverlays(this);
+            tabSwitch.setChecked(on);
+            if (on) FloatService.startIfEnabled(this);
+        }
+    }
+
+    private Switch tabSwitch;
+
+    /** خيار النتوء: زر عائم صغير يعيدك إلى كيبوردي حين تنتقل إلى لوحة أخرى. */
+    private void floatTabRow(LinearLayout parent) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight((int) (52 * dp));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.addView(text("النتوء: زر الرجوع إلى كيبوردي", 16, bold, CREAM));
+        texts.addView(text("لسان صغير على حافة الشاشة يظهر حين تستعمل لوحة أخرى؛ المسه لتعود، واسحبه لتغيّر موضعه", 13, medium, 0x99FFF3DC));
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tabSwitch = new Switch(this);
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        tabSwitch.setThumbTintList(new ColorStateList(states, new int[]{GOLD, 0xFFB8A88C}));
+        tabSwitch.setTrackTintList(new ColorStateList(states, new int[]{0x99F2B632, 0x55FFF3DC}));
+        tabSwitch.setChecked(Prefs.of(this).getBoolean(FloatService.PREF, false) && android.provider.Settings.canDrawOverlays(this));
+        tabSwitch.setOnCheckedChangeListener((b, on) -> {
+            Prefs.of(this).edit().putBoolean(FloatService.PREF, on).apply();
+            if (!on) { FloatService.stop(this); return; }
+            if (!android.provider.Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "اسمح لكيبوردي بالظهور فوق التطبيقات ثم ارجع", Toast.LENGTH_LONG).show();
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + getPackageName())));
+            } else FloatService.startIfEnabled(this);
+        });
+        row.addView(tabSwitch);
+        row.setOnClickListener(v -> tabSwitch.toggle());
+        parent.addView(row);
+    }
 
     @Override
     public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) refreshSteps(); }
@@ -197,6 +238,7 @@ public final class MainActivity extends Activity {
         toggle(opts, "صوت الضغط", null, Prefs.SOUND);
         toggle(opts, "تعلّم كلماتي", "تُحفظ على هاتفك فقط، ولا تُحفظ في حقول كلمات المرور", Prefs.LEARN);
         toggle(opts, "سجل الحافظة", "آخر 20 نصًا نسختها، من زر الحافظة في الشريط", Prefs.CLIPS);
+        floatTabRow(opts);
         addCard(opts);
         TextView resetH = button("أعد ارتفاع اللوحة إلى أصله", 0xFF3D2C1B, CREAM);
         resetH.setOnClickListener(v -> {

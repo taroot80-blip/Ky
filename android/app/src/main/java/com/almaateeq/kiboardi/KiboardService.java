@@ -105,6 +105,8 @@ public final class KiboardService extends InputMethodService {
         view.arabic = Prefs.arabic(this);
         view.extra = Prefs.of(this).getInt("extra", Prefs.get(this, Prefs.TASHKEEL) ? 1 : 0);
         view.menuOpen = false;
+        view.fontMenu = false;
+        view.setFont(Prefs.of(this).getString("font", "tajawal"));
         view.tall = Prefs.get(this, Prefs.TALL);
         view.scale = Prefs.of(this).getFloat("scale", 1f);
         view.symbols = false;
@@ -270,6 +272,11 @@ public final class KiboardService extends InputMethodService {
         view.extra = e;
         Prefs.of(this).edit().putInt("extra", e).putBoolean(Prefs.TASHKEEL, e == 1).apply();
         view.rebuild();
+    }
+
+    void setFont(String id) {
+        Prefs.of(this).edit().putString("font", id).apply();
+        view.setFont(id);
     }
 
     void saveScale(float s) { Prefs.of(this).edit().putFloat("scale", s).apply(); }

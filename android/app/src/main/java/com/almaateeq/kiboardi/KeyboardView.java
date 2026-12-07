@@ -59,7 +59,12 @@ final class KeyboardView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG),
             icon = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private final Typeface bold, medium;
+    private Typeface bold, medium;
+    static final String[] FONT_IDS = {"tajawal", "cairo", "naskh"};
+    static final String[] FONT_NAMES = {"تجوال", "القاهرة", "النسخ"};
+    private final Typeface[] fontPreview = new Typeface[FONT_IDS.length];
+    String fontId = "tajawal";
+    boolean fontMenu;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final PathInterpolator easeOut = new PathInterpolator(0.23f, 1f, 0.32f, 1f);
 
@@ -68,8 +73,8 @@ final class KeyboardView extends View {
     boolean arabic = true, symbols, moreSymbols, tall, listening, numericOnly, folded, menuOpen;
     /** الصف فوق الحروف: 0 بلا، 1 الحركات، 2 الهمزات، 3 الأرقام */
     int extra = 1;
-    static final String[] MENU = {"الحركات", "الهمزات", "الأرقام", "بلا شريط"};
-    static final int[] MENU_EXTRA = {1, 2, 3, 0};
+    static final String[] MENU = {"الحركات", "الهمزات", "الأرقام", "بلا شريط", "خ"};
+    static final int[] MENU_EXTRA = {1, 2, 3, 0, -1}; // -1 يفتح اختيار الخط
     int shift; // 0 بلا، 1 حرف واحد، 2 تثبيت
     String enterLabel; // null يعني سهم السطر الجديد
     String micText = "";
@@ -84,7 +89,6 @@ final class KeyboardView extends View {
     private final RectF[] toolRects = new RectF[TOOLS];
     private final RectF[] tashRects = new RectF[10];
     private final RectF dotsRect = new RectF();
-    private final RectF[] menuRects = new RectF[MENU.length];
     private final RectF[] suggRects = new RectF[3];
     private final RectF stripRect = new RectF(), keysRect = new RectF();
     private int pressedTool = -1, pressedTash = -1, pressedSugg = -1;
@@ -113,20 +117,12 @@ final class KeyboardView extends View {
         super(s);
         svc = s;
         dp = getResources().getDisplayMetrics().density;
-        Typeface b, m;
-        try {
-            b = Typeface.createFromAsset(s.getAssets(), "fonts/tajawal-700.ttf");
-            m = Typeface.createFromAsset(s.getAssets(), "fonts/tajawal-500.ttf");
-        } catch (Exception e) {
-            b = Typeface.DEFAULT_BOLD;
-            m = Typeface.DEFAULT;
-        }
-        bold = b;
-        medium = m;
+        for (int i = 0; i < FONT_IDS.length; i++) fontPreview[i] = load(FONT_IDS[i] + "-700", Typeface.DEFAULT_BOLD);
+        bold = fontPreview[0];
+        medium = load("tajawal-500", Typeface.DEFAULT);
         for (int i = 0; i < TOOLS; i++) toolRects[i] = new RectF();
         for (int i = 0; i < tashRects.length; i++) tashRects[i] = new RectF();
         for (int i = 0; i < 3; i++) suggRects[i] = new RectF();
-        for (int i = 0; i < menuRects.length; i++) menuRects[i] = new RectF();
         stroke.setStyle(Paint.Style.STROKE);
         icon.setStyle(Paint.Style.STROKE);
         icon.setStrokeCap(Paint.Cap.ROUND);
@@ -172,7 +168,9 @@ final class KeyboardView extends View {
     @Override
     public WindowInsets onApplyWindowInsets(WindowInsets in) {
         float b;
-        if (Build.VERSION.SDK_INT >= 30) b = in.getInsets(WindowInsets.Type.navigationBars()).bottom;
+        // شريط أندرويد أسفل اللوحة (الكرة الأرضية وسهم الإخفاء) يُترك له مكانه حتى لا يغطي المفاتيح
+        if (Build.VERSION.SDK_INT >= 30)
+            b = in.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.captionBar()).bottom;
         else b = in.getSystemWindowInsetBottom();
         if (b != bottomInset) { bottomInset = b; requestLayout(); }
         return in;
@@ -199,17 +197,12 @@ final class KeyboardView extends View {
         y += toolbarH;
         stripRect.set(0, y, W, y + stripH);
         float dw = 44 * dp;
-        dotsRect.set(0, y, dw, y + stripH);
+        dotsRect.set(W - dw, y, W, y + stripH);
         float sw = (W - dw) / 3f;
-        // الاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره؛ والنقاط الثلاث في أقصى اليسار
-        suggRects[0].set(dw + sw, y, dw + 2 * sw, y + stripH);
-        suggRects[1].set(dw + 2 * sw, y, W, y + stripH);
-        suggRects[2].set(dw, y, dw + sw, y + stripH);
-        float mw = (W - dw) / menuRects.length;
-        for (int i = 0; i < menuRects.length; i++) {
-            float x1 = W - (i + 1) * mw;
-            menuRects[i].set(x1, y, x1 + mw, y + stripH);
-        }
+        // النقاط الثلاث في أقصى اليمين، والاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره
+        suggRects[0].set(sw, y, 2 * sw, y + stripH);
+        suggRects[1].set(2 * sw, y, W - dw, y + stripH);
+        suggRects[2].set(0, y, sw, y + stripH);
         y += stripH;
         if (showTashkeel()) {
             int n = extraItems().length;
@@ -311,6 +304,35 @@ final class KeyboardView extends View {
     }
 
     // ———————————————————— ما يغيّره الخادم ————————————————————
+
+    private Typeface load(String name, Typeface fallback) {
+        try { return Typeface.createFromAsset(svc.getAssets(), "fonts/" + name + ".ttf"); }
+        catch (Exception e) { return fallback; }
+    }
+
+    /** خط الحروف: تجوال أو القاهرة أو النسخ. */
+    void setFont(String id) {
+        int i = java.util.Arrays.asList(FONT_IDS).indexOf(id);
+        if (i < 0) { i = 0; id = FONT_IDS[0]; }
+        fontId = id;
+        bold = fontPreview[i];
+        medium = load(id + "-500", Typeface.DEFAULT);
+        invalidate();
+    }
+
+    private int chipCount() { return fontMenu ? FONT_IDS.length : MENU.length; }
+
+    /** خانات القائمة تبدأ من اليمين بجوار النقاط الثلاث. */
+    private RectF chip(int i, int n) {
+        float right = dotsRect.left, mw = right / n, x1 = right - (i + 1) * mw;
+        return new RectF(x1, stripRect.top, x1 + mw, stripRect.bottom);
+    }
+
+    private int chipAt(float x, float y) {
+        int n = chipCount();
+        for (int i = 0; i < n; i++) if (chip(i, n).contains(x, y)) return i;
+        return -1;
+    }
 
     void setTheme(Theme t) {
         if (t == th) return;
@@ -486,15 +508,17 @@ final class KeyboardView extends View {
         fill.setColor(menuOpen ? th.accent : th.textDim);
         for (int i = -1; i <= 1; i++) c.drawCircle(dotsRect.centerX() + i * 7 * dp, dotsRect.centerY(), 2.3f * dp, fill);
         if (menuOpen) {
-            for (int i = 0; i < menuRects.length; i++) {
-                RectF r = menuRects[i];
-                boolean on = MENU_EXTRA[i] == extra;
+            int n = chipCount();
+            for (int i = 0; i < n; i++) {
+                RectF r = chip(i, n);
+                boolean on = fontMenu ? FONT_IDS[i].equals(fontId) : MENU_EXTRA[i] == extra;
                 fill.setColor(on ? th.accent : (pressedSugg == 10 + i ? Theme.a(th.accent, 0x50) : Theme.a(th.func, 0xE6)));
                 c.drawRoundRect(r.left + 3 * dp, r.top + 3 * dp, r.right - 3 * dp, r.bottom - 3 * dp, 9 * dp, 9 * dp, fill);
-                text.setTypeface(bold);
-                text.setTextSize(13.5f * dp);
-                text.setColor(on ? onColor(th.accent) : th.text);
-                c.drawText(MENU[i], r.centerX(), baseline(r.centerY()), text);
+                // كل خط يُكتب اسمه بخطه نفسه
+                text.setTypeface(fontMenu ? fontPreview[i] : bold);
+                text.setTextSize((fontMenu ? 15 : (MENU_EXTRA[i] == -1 ? 17 : 13.5f)) * dp);
+                text.setColor(on ? onColor(th.accent) : (MENU_EXTRA[i] == -1 && !fontMenu ? th.accent : th.text));
+                c.drawText(fontMenu ? FONT_NAMES[i] : MENU[i], r.centerX(), baseline(r.centerY()), text);
             }
             return;
         }
@@ -512,7 +536,7 @@ final class KeyboardView extends View {
         }
         fill.setColor(Theme.a(th.accent, 0x33));
         for (int i = 0; i < 3; i++) {
-            float x = i == 0 ? dotsRect.right : suggRects[i == 1 ? 0 : 1].left;
+            float x = i == 0 ? dotsRect.left : suggRects[i == 1 ? 0 : 1].left;
             c.drawRect(x - dp * 0.5f, stripRect.top + 7 * dp, x + dp * 0.5f, stripRect.bottom - 7 * dp, fill);
         }
     }
@@ -912,7 +936,7 @@ final class KeyboardView extends View {
             p.region = 2;
             if (listening) pressedSugg = -1;
             else if (dotsRect.contains(x, y)) pressedSugg = -2;
-            else if (menuOpen) { int m = indexIn(menuRects, x, y); pressedSugg = m < 0 ? -1 : 10 + m; }
+            else if (menuOpen) { int m = chipAt(x, y); pressedSugg = m < 0 ? -1 : 10 + m; }
             else pressedSugg = indexIn(suggRects, x, y);
         } else if (showTashkeel() && y < tashRects[0].bottom) {
             p.region = 3;
@@ -962,13 +986,16 @@ final class KeyboardView extends View {
         float cw = Math.max(k.r.width(), 40 * dp), ch = Math.min(rowH - 6 * dp, 50 * dp);
         int n = k.alts.length;
         float total = n * cw;
-        float left = k.r.centerX() - cw / 2;
-        // القائمة تمتد نحو داخل الشاشة
-        if (left + total > getWidth() - 4 * dp) left = k.r.right - total;
+        // في العربية تبدأ الأشكال من اليمين فوق الحرف نفسه، وتمتد يسارًا
+        float left = arabic ? k.r.centerX() + cw / 2 - total : k.r.centerX() - cw / 2;
+        if (!arabic && left + total > getWidth() - 4 * dp) left = k.r.right - total;
         left = Math.max(4 * dp, Math.min(getWidth() - 4 * dp - total, left));
         float top = k.r.top - ch - 10 * dp;
         p.altRects = new RectF[n];
-        for (int i = 0; i < n; i++) p.altRects[i] = new RectF(left + i * cw, top, left + (i + 1) * cw, top + ch);
+        for (int i = 0; i < n; i++) {
+            int slot = arabic ? n - 1 - i : i;
+            p.altRects[i] = new RectF(left + slot * cw, top, left + (slot + 1) * cw, top + ch);
+        }
         p.altSel = 0;
         // أقرب بديل إلى الإصبع يكون المختار أولًا
         for (int i = 0; i < n; i++) if (p.altRects[i].left <= p.lastX && p.lastX <= p.altRects[i].right) p.altSel = i;
@@ -1057,9 +1084,14 @@ final class KeyboardView extends View {
                 else {
                     if (pressedSugg == -2 && dotsRect.contains(x, y)) {
                         menuOpen = !menuOpen;
+                        fontMenu = false;
                     } else if (menuOpen) {
-                        int m = indexIn(menuRects, x, y);
-                        if (m >= 0 && 10 + m == pressedSugg) { menuOpen = false; svc.setExtra(MENU_EXTRA[m]); }
+                        int m = chipAt(x, y);
+                        if (m >= 0 && 10 + m == pressedSugg) {
+                            if (fontMenu) { menuOpen = fontMenu = false; svc.setFont(FONT_IDS[m]); }
+                            else if (MENU_EXTRA[m] == -1) fontMenu = true;
+                            else { menuOpen = false; svc.setExtra(MENU_EXTRA[m]); }
+                        }
                     } else {
                         int s = indexIn(suggRects, x, y);
                         if (s >= 0 && s == pressedSugg && s < suggestions.size()) svc.onSuggestion(suggestions.get(s));

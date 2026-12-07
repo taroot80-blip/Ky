@@ -3,4 +3,6 @@
     <string name="app_name">كيبوردي</string>
     <string name="sub_ar">العربية</string>
     <string name="sub_en">English</string>
+    <string name="acc_name">رجوع كيبوردي</string>
+    <string name="acc_desc">تعيد كيبوردي لوحةَ المفاتيح الحالية بلمسة على النتوء. لا تقرأ الشاشة ولا ما تكتبه.</string>
 </resources>

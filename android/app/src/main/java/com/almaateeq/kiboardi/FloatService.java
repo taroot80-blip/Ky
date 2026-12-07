@@ -177,6 +177,10 @@ public final class FloatService extends Service {
     }
 
     private void openPicker() {
+        // الرجوع المباشر إلى كيبوردي، وإلا فقائمة لوحات المفاتيح
+        if (SwitchAccess.switchToKiboardi(this)) { h.postDelayed(this::update, 300); return; }
+        android.widget.Toast.makeText(this, "للرجوع بلمسة واحدة: فعّل «رجوع كيبوردي» من إعدادات كيبوردي",
+                android.widget.Toast.LENGTH_LONG).show();
         Intent i = new Intent(this, PickActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         startActivity(i);

@@ -118,6 +118,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshSteps();
+        if (accBtn != null) accBtn.setText(accLabel());
         // بعد الرجوع من إذن «الظهور فوق التطبيقات»
         if (tabSwitch != null) {
             boolean on = Prefs.of(this).getBoolean(FloatService.PREF, false) && android.provider.Settings.canDrawOverlays(this);
@@ -156,6 +157,22 @@ public final class MainActivity extends Activity {
         row.addView(tabSwitch);
         row.setOnClickListener(v -> tabSwitch.toggle());
         parent.addView(row);
+        accBtn = button("", 0xFF3D2C1B, CREAM);
+        accBtn.setText(accLabel());
+        accBtn.setOnClickListener(v -> {
+            Toast.makeText(this, "اختر «رجوع كيبوردي» من التطبيقات المثبّتة وشغّله", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) (6 * dp);
+        parent.addView(accBtn, lp);
+    }
+
+    private TextView accBtn;
+
+    private String accLabel() {
+        return SwitchAccess.enabled() ? "✓ الرجوع بلمسة على النتوء يعمل"
+                : "فعّل الرجوع بلمسة: «رجوع كيبوردي» في إمكانية الوصول";
     }
 
     @Override

@@ -106,8 +106,11 @@ public final class KiboardService extends InputMethodService {
         view.extra = Prefs.of(this).getInt("extra", Prefs.get(this, Prefs.TASHKEEL) ? 1 : 0);
         view.menuOpen = false;
         view.fontMenu = false;
+        view.themeMenu = false;
         view.refreshUserFont();
-        view.setFont(Prefs.of(this).getString("font", "tajawal"));
+        String font = Prefs.of(this).getString("font", "tajawal");
+        if ("user".equals(font)) font = "u:user.otf"; // من النسخة 1.5
+        view.setFont(font);
         view.tall = Prefs.get(this, Prefs.TALL);
         view.scale = Prefs.of(this).getFloat("scale", 1f);
         view.symbols = false;
@@ -273,6 +276,13 @@ public final class KiboardService extends InputMethodService {
         view.extra = e;
         Prefs.of(this).edit().putInt("extra", e).putBoolean(Prefs.TASHKEEL, e == 1).apply();
         view.rebuild();
+    }
+
+    /** اختيار الألوان من اللوحة نفسها: يثبت الشكل المختار ويوقف التبديل التلقائي. */
+    void setThemeId(String id) {
+        Prefs.of(this).edit().putString("theme", id).putBoolean(Prefs.AUTO_NIGHT, false).apply();
+        view.setTheme(Theme.byId(id));
+        view.flash(Theme.byId(id).name);
     }
 
     void setFont(String id) {

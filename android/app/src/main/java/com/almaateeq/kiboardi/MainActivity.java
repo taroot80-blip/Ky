@@ -30,6 +30,7 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.List;
 
 /** شاشة التهيئة والإعدادات: ثلاث خطوات للتشغيل، ثم مفاتيح الخيارات وحقل للتجربة. */
 public final class MainActivity extends Activity {
@@ -46,8 +47,11 @@ public final class MainActivity extends Activity {
     private TextView fontBtn;
 
     private String fontLabel() {
-        return KeyboardView.userFontFile(this).exists()
-                ? "✓ خط فاطمة مضاف — المس لتبديل الملف" : "أضف خط فاطمة من هاتفك (ملف otf أو ttf)";
+        List<String[]> fs = UserFonts.list(this);
+        if (fs.isEmpty()) return "أضف خطًا من هاتفك: فاطمة أو قمرة (ملف otf أو ttf)";
+        StringBuilder b = new StringBuilder("✓ ");
+        for (int i = 0; i < fs.size(); i++) b.append(i == 0 ? "" : "، ").append(fs.get(i)[1]);
+        return b.append(" — المس لإضافة خط آخر").toString();
     }
 
     /** ينسخ ملف الخط إلى داخل التطبيق ويتحقق أنه خط صالح، ثم يجعله خط الحروف. */
@@ -55,10 +59,18 @@ public final class MainActivity extends Activity {
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
         if (code != PICK_FONT || result != RESULT_OK || data == null || data.getData() == null) return;
-        java.io.File dest = KeyboardView.userFontFile(this);
-        java.io.File tmp = new java.io.File(dest.getParentFile(), "user.tmp");
+        String display = null;
+        try (android.database.Cursor cur = getContentResolver().query(data.getData(),
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cur != null && cur.moveToFirst()) display = cur.getString(0);
+        } catch (Exception ignored) {
+        }
+        String name = UserFonts.nameFor(display);
+        String file = UserFonts.fileFor(name);
+        java.io.File dir = UserFonts.dir(this);
+        java.io.File tmp = new java.io.File(dir, "pick.tmp");
         try {
-            dest.getParentFile().mkdirs();
+            dir.mkdirs();
             try (java.io.InputStream in = getContentResolver().openInputStream(data.getData());
                  java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
                 byte[] buf = new byte[16384];
@@ -67,10 +79,13 @@ public final class MainActivity extends Activity {
             }
             Typeface test = Typeface.createFromFile(tmp);
             if (test == null || test == Typeface.DEFAULT) throw new IllegalArgumentException();
+            java.io.File dest = new java.io.File(dir, file);
+            dest.delete();
             if (!tmp.renameTo(dest)) throw new java.io.IOException();
-            Prefs.of(this).edit().putString("font", "user").apply();
+            UserFonts.add(this, file, name);
+            Prefs.of(this).edit().putString("font", "u:" + file).apply();
             fontBtn.setText(fontLabel());
-            Toast.makeText(this, "أُضيف خط فاطمة وصار خط الحروف ✓", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "أُضيف خط «" + name + "» وصار خط الحروف ✓", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             tmp.delete();
             Toast.makeText(this, "هذا الملف ليس خطًا صالحًا. اختر ملف otf أو ttf", Toast.LENGTH_LONG).show();
@@ -168,6 +183,13 @@ public final class MainActivity extends Activity {
             catch (Exception e) { Toast.makeText(this, "لم يُفتح مدير الملفات", Toast.LENGTH_SHORT).show(); }
         });
         add(fontBtn);
+        TextView clearFonts = button("احذف الخطوط المضافة من الهاتف", 0xFF3D2C1B, CREAM);
+        clearFonts.setOnClickListener(v -> {
+            UserFonts.clear(this);
+            fontBtn.setText(fontLabel());
+            Toast.makeText(this, "حُذفت الخطوط المضافة", Toast.LENGTH_SHORT).show();
+        });
+        add(clearFonts);
 
         section("الخيارات");
         LinearLayout opts = card();
@@ -201,7 +223,7 @@ public final class MainActivity extends Activity {
         section("شريط الأدوات");
         TextView help = text("🎤 المايك   ↶ تراجع   ↷ إعادة   ⧉ نسخ (مطوّلًا: قص)   📋 لصق   ⬚ تحديد الكل   🗒 الحافظة   حَ التشكيل   ⚙ الإعدادات   ⌄ اضغطه لطيّ اللوحة وفردها، واسحبه إلى الأعلى أو الأسفل لتكبيرها وتصغيرها\n"
                 + "زر اللغة يمين المسافة مكتوب عليه EN أو عربي. "
-                + "والنقاط الثلاث ⋯ في شريط الكلمات تختار ما يظهر فوق الحروف: الحركات، أو الهمزات (أ إ آ ء ئ ؤ ٱ)، أو الأرقام، أو بلا شريط، و«خ» لاختيار خط الحروف: تجوال أو القاهرة أو النسخ، أو فاطمة بعد إضافته. "
+                + "والنقاط الثلاث ⋯ في شريط الكلمات تختار ما يظهر فوق الحروف: الحركات، أو الهمزات (أ إ آ ء ئ ؤ ٱ)، أو الأرقام، أو بلا شريط، و«خ» لاختيار خط الحروف: تجوال أو القاهرة أو النسخ، أو المركزي، أو ما أضفته من هاتفك مثل فاطمة وقمرة. "
                 + "اسحب إصبعك على المسافة لتحريك المؤشر، واضغط عليها مطوّلًا لتبديل لوحة المفاتيح. "
                 + "واضغط مطوّلًا على الحرف لترى أشكاله: ا ← أ إ آ، وي ← ئ ى، ول ← لا.", 14, medium, 0xD9FFF3DC);
         help.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
@@ -219,7 +241,7 @@ public final class MainActivity extends Activity {
         });
         add(forget);
 
-        TextView credit = text("قاموس الكلمات من مشروع wordfreq (رخصة CC BY-SA 4.0)، والخطوط تجوال والقاهرة ونوتو نسخ (رخصة OFL).", 12, medium, 0x80FFF3DC);
+        TextView credit = text("قاموس الكلمات من مشروع wordfreq (رخصة CC BY-SA 4.0)، والخطوط تجوال والقاهرة ونوتو نسخ والمركزي Markazi Text (رخصة OFL).", 12, medium, 0x80FFF3DC);
         credit.setGravity(Gravity.CENTER);
         add(credit);
     }

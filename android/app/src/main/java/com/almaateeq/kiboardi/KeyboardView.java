@@ -61,10 +61,11 @@ final class KeyboardView extends View {
     private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private Typeface bold, medium;
     // الخط الرابع «فاطمة» يضيفه المستخدم من هاتفه، فلا يكون داخل التطبيق المنشور
-    private static final String[] BASE_IDS = {"tajawal", "cairo", "naskh"};
-    private static final String[] BASE_NAMES = {"تجوال", "القاهرة", "النسخ"};
+    private static final String[] BASE_IDS = {"tajawal", "cairo", "naskh", "markazi"};
+    private static final String[] BASE_NAMES = {"تجوال", "القاهرة", "النسخ", "المركزي"};
+    private final Typeface[] basePreview = new Typeface[BASE_IDS.length];
     String[] FONT_IDS = BASE_IDS, FONT_NAMES = BASE_NAMES;
-    private Typeface[] fontPreview = new Typeface[4];
+    private Typeface[] fontPreview = basePreview;
     String fontId = "tajawal";
     boolean fontMenu;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -75,8 +76,9 @@ final class KeyboardView extends View {
     boolean arabic = true, symbols, moreSymbols, tall, listening, numericOnly, folded, menuOpen;
     /** الصف فوق الحروف: 0 بلا، 1 الحركات، 2 الهمزات، 3 الأرقام */
     int extra = 1;
-    static final String[] MENU = {"الحركات", "الهمزات", "الأرقام", "بلا شريط", "خ"};
-    static final int[] MENU_EXTRA = {1, 2, 3, 0, -1}; // -1 يفتح اختيار الخط
+    static final String[] MENU = {"الحركات", "الهمزات", "الأرقام", "بلا شريط", "خ", "ألوان"};
+    static final int[] MENU_EXTRA = {1, 2, 3, 0, -1, -2}; // -1 يفتح اختيار الخط، و-2 اختيار الألوان
+    boolean themeMenu;
     int shift; // 0 بلا، 1 حرف واحد، 2 تثبيت
     String enterLabel; // null يعني سهم السطر الجديد
     String micText = "";
@@ -119,7 +121,7 @@ final class KeyboardView extends View {
         super(s);
         svc = s;
         dp = getResources().getDisplayMetrics().density;
-        for (int i = 0; i < BASE_IDS.length; i++) fontPreview[i] = load(BASE_IDS[i] + "-700", Typeface.DEFAULT_BOLD);
+        for (int i = 0; i < BASE_IDS.length; i++) basePreview[i] = load(BASE_IDS[i] + "-700", Typeface.DEFAULT_BOLD);
         refreshUserFont();
         bold = fontPreview[0];
         medium = load("tajawal-500", Typeface.DEFAULT);
@@ -308,21 +310,24 @@ final class KeyboardView extends View {
 
     // ———————————————————— ما يغيّره الخادم ————————————————————
 
-    static java.io.File userFontFile(Context c) { return new java.io.File(c.getFilesDir(), "fonts/user.otf"); }
-
-    /** يضيف «فاطمة» إلى قائمة الخطوط إن أضافه المستخدم من هاتفه. */
+    /** الخطوط الثابتة، ثم ما أضافه المستخدم من هاتفه (فاطمة، قمرة…). */
     void refreshUserFont() {
-        java.io.File f = userFontFile(svc);
-        Typeface t = null;
-        if (f.exists()) try { t = Typeface.createFromFile(f); } catch (Exception ignored) {}
-        if (t != null) {
-            fontPreview[3] = t;
-            FONT_IDS = new String[]{"tajawal", "cairo", "naskh", "user"};
-            FONT_NAMES = new String[]{"تجوال", "القاهرة", "النسخ", "فاطمة"};
-        } else {
-            FONT_IDS = BASE_IDS;
-            FONT_NAMES = BASE_NAMES;
+        List<String> ids = new ArrayList<>(java.util.Arrays.asList(BASE_IDS));
+        List<String> names = new ArrayList<>(java.util.Arrays.asList(BASE_NAMES));
+        List<Typeface> tfs = new ArrayList<>(java.util.Arrays.asList(basePreview));
+        for (String[] f : UserFonts.list(svc)) {
+            try {
+                Typeface t = Typeface.createFromFile(new java.io.File(UserFonts.dir(svc), f[0]));
+                if (t == null) continue;
+                ids.add("u:" + f[0]);
+                names.add(f[1]);
+                tfs.add(t);
+            } catch (Exception ignored) {
+            }
         }
+        FONT_IDS = ids.toArray(new String[0]);
+        FONT_NAMES = names.toArray(new String[0]);
+        fontPreview = tfs.toArray(new Typeface[0]);
     }
 
     private Typeface load(String name, Typeface fallback) {
@@ -336,11 +341,11 @@ final class KeyboardView extends View {
         if (i < 0) { i = 0; id = FONT_IDS[0]; }
         fontId = id;
         bold = fontPreview[i];
-        medium = "user".equals(id) ? fontPreview[i] : load(id + "-500", Typeface.DEFAULT);
+        medium = id.startsWith("u:") ? fontPreview[i] : load(id + "-500", Typeface.DEFAULT);
         invalidate();
     }
 
-    private int chipCount() { return fontMenu ? FONT_IDS.length : MENU.length; }
+    private int chipCount() { return themeMenu ? Theme.ALL.length : fontMenu ? FONT_IDS.length : MENU.length; }
 
     /** خانات القائمة تبدأ من اليمين بجوار النقاط الثلاث. */
     private RectF chip(int i, int n) {
@@ -527,6 +532,26 @@ final class KeyboardView extends View {
         }
         fill.setColor(menuOpen ? th.accent : th.textDim);
         for (int i = -1; i <= 1; i++) c.drawCircle(dotsRect.centerX() + i * 7 * dp, dotsRect.centerY(), 2.3f * dp, fill);
+        if (menuOpen && themeMenu) {
+            // كل خانة تُرسم بألوان شكلها، فيرى المستخدم الشكل قبل اختياره
+            for (int i = 0; i < Theme.ALL.length; i++) {
+                Theme t = Theme.ALL[i];
+                RectF r = chip(i, Theme.ALL.length);
+                RectF k = new RectF(r.left + 3 * dp, r.top + 3 * dp, r.right - 3 * dp, r.bottom - 3 * dp);
+                fill.setShader(new LinearGradient(0, k.top, 0, k.bottom, t.bar2, t.key, Shader.TileMode.CLAMP));
+                c.drawRoundRect(k, 9 * dp, 9 * dp, fill);
+                fill.setShader(null);
+                boolean on = t == th;
+                stroke.setColor(on ? th.accent : Theme.a(t.border, 0xB0));
+                stroke.setStrokeWidth((on ? 2.5f : 1f) * dp);
+                c.drawRoundRect(k, 9 * dp, 9 * dp, stroke);
+                text.setTypeface(bold);
+                text.setTextSize(12.5f * dp);
+                text.setColor(t.text);
+                c.drawText(t.name, k.centerX(), baseline(k.centerY()), text);
+            }
+            return;
+        }
         if (menuOpen) {
             int n = chipCount();
             for (int i = 0; i < n; i++) {
@@ -536,8 +561,8 @@ final class KeyboardView extends View {
                 c.drawRoundRect(r.left + 3 * dp, r.top + 3 * dp, r.right - 3 * dp, r.bottom - 3 * dp, 9 * dp, 9 * dp, fill);
                 // كل خط يُكتب اسمه بخطه نفسه
                 text.setTypeface(fontMenu ? fontPreview[i] : bold);
-                text.setTextSize((fontMenu ? 15 : (MENU_EXTRA[i] == -1 ? 17 : 13.5f)) * dp);
-                text.setColor(on ? onColor(th.accent) : (MENU_EXTRA[i] == -1 && !fontMenu ? th.accent : th.text));
+                text.setTextSize((fontMenu ? 15 : (MENU_EXTRA[i] == -1 ? 17 : 12.5f)) * dp);
+                text.setColor(on ? onColor(th.accent) : (MENU_EXTRA[i] < 0 && !fontMenu ? th.accent : th.text));
                 c.drawText(fontMenu ? FONT_NAMES[i] : MENU[i], r.centerX(), baseline(r.centerY()), text);
             }
             return;
@@ -1104,12 +1129,14 @@ final class KeyboardView extends View {
                 else {
                     if (pressedSugg == -2 && dotsRect.contains(x, y)) {
                         menuOpen = !menuOpen;
-                        fontMenu = false;
+                        fontMenu = themeMenu = false;
                     } else if (menuOpen) {
                         int m = chipAt(x, y);
                         if (m >= 0 && 10 + m == pressedSugg) {
-                            if (fontMenu) { menuOpen = fontMenu = false; svc.setFont(FONT_IDS[m]); }
+                            if (themeMenu) { menuOpen = themeMenu = false; svc.setThemeId(Theme.ALL[m].id); }
+                            else if (fontMenu) { menuOpen = fontMenu = false; svc.setFont(FONT_IDS[m]); }
                             else if (MENU_EXTRA[m] == -1) fontMenu = true;
+                            else if (MENU_EXTRA[m] == -2) themeMenu = true;
                             else { menuOpen = false; svc.setExtra(MENU_EXTRA[m]); }
                         }
                     } else {

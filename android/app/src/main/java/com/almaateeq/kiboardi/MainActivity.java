@@ -110,6 +110,7 @@ public final class MainActivity extends Activity {
         build();
         if (getIntent().getBooleanExtra(EXTRA_ASK_MIC, false)) askMic();
         if (getIntent().getBooleanExtra(EXTRA_SWITCH, false)) switchStage = 1;
+        FloatService.startIfEnabled(this);
     }
 
     @Override
@@ -143,7 +144,7 @@ public final class MainActivity extends Activity {
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.addView(text("النتوء: زر الرجوع إلى كيبوردي", 16, bold, CREAM));
-        texts.addView(text("لسان صغير على حافة الشاشة يظهر حين تستعمل لوحة أخرى؛ المسه لتعود، واسحبه لتغيّر موضعه", 13, medium, 0x99FFF3DC));
+        texts.addView(text("لسان صغير على حافة الشاشة يظهر حين تستعمل لوحة أخرى؛ المسه مرة لتعود، ومرتين لهذه الإعدادات، واسحبه لتغيّر موضعه", 13, medium, 0x99FFF3DC));
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tabSwitch = new Switch(this);
         int[][] states = {{android.R.attr.state_checked}, {}};

@@ -131,7 +131,7 @@ public final class FloatService extends Service {
     @SuppressLint("ClickableViewAccessibility")
     private void addTab() {
         tab = new TabView(this);
-        tp = new WindowManager.LayoutParams((int) (44 * dp), (int) (42 * dp), overlayType(),
+        tp = new WindowManager.LayoutParams((int) (36 * dp), (int) (34 * dp), overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         tp.gravity = Gravity.BOTTOM | Gravity.END;
@@ -162,7 +162,7 @@ public final class FloatService extends Service {
                     case MotionEvent.ACTION_UP:
                         v.animate().scaleX(1f).scaleY(1f).setDuration(160).start();
                         if (moved) Prefs.of(FloatService.this).edit().putInt("float_y", tp.y).apply();
-                        else openPicker();
+                        else tapped();
                         return true;
                     case MotionEvent.ACTION_CANCEL:
                         v.animate().scaleX(1f).scaleY(1f).setDuration(160).start();
@@ -174,6 +174,24 @@ public final class FloatService extends Service {
         });
         tab.setVisibility(View.GONE);
         try { wm.addView(tab, tp); } catch (Exception e) { tab = null; }
+    }
+
+    private long lastTap;
+    private final Runnable singleTap = this::openPicker;
+
+    /** لمسة واحدة: الرجوع إلى كيبوردي. لمستان متتاليتان: إعدادات كيبوردي واختياراتها. */
+    private void tapped() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastTap < 320) {
+            h.removeCallbacks(singleTap);
+            lastTap = 0;
+            Intent i = new Intent(this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            try { startActivity(i); } catch (Exception ignored) {}
+            return;
+        }
+        lastTap = now;
+        h.postDelayed(singleTap, 330);
     }
 
     private void openPicker() {
@@ -189,7 +207,8 @@ public final class FloatService extends Service {
         if (tab == null) return;
         String cur = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
         boolean ours = cur != null && cur.startsWith(getPackageName() + "/");
-        boolean show = !ours && (!imeSeen || imeVisible);
+        // ظاهر دائمًا ما دامت اللوحة النشطة غير كيبوردي
+        boolean show = !ours;
         if (show) {
             int saved = Prefs.of(this).getInt("float_y", (int) (getResources().getDisplayMetrics().heightPixels * 0.4f));
             int want = imeVisible ? Math.max(saved, imeBottom + (int) (10 * dp)) : saved;
@@ -221,7 +240,7 @@ public final class FloatService extends Service {
 
         @Override
         protected void onDraw(Canvas c) {
-            float w = getWidth(), hh = getHeight(), rad = 14 * d;
+            float w = getWidth(), hh = getHeight(), rad = 12 * d;
             p.setStyle(Paint.Style.FILL);
             p.setColor(0x80000000);
             r.set(2 * d, 3 * d, w + rad, hh);
@@ -234,12 +253,12 @@ public final class FloatService extends Service {
             p.setColor(0xFFF2B632);
             c.drawRoundRect(r, rad, rad, p);
             // لوحة مفاتيح صغيرة
-            float cx = w / 2f + 2 * d, cy = (hh - 3 * d) / 2f, kw = 20 * d, kh = 13 * d;
+            float cx = w / 2f + 2 * d, cy = (hh - 3 * d) / 2f, kw = 17 * d, kh = 11 * d;
             r.set(cx - kw / 2, cy - kh / 2, cx + kw / 2, cy + kh / 2);
             c.drawRoundRect(r, 3 * d, 3 * d, p);
             p.setStyle(Paint.Style.FILL);
-            for (int i = 0; i < 4; i++) c.drawCircle(r.left + 4 * d + i * 4 * d, cy - 2.5f * d, 1.1f * d, p);
-            c.drawRect(cx - 5 * d, cy + 2 * d, cx + 5 * d, cy + 3.4f * d, p);
+            for (int i = 0; i < 4; i++) c.drawCircle(r.left + 3.2f * d + i * 3.5f * d, cy - 2f * d, d, p);
+            c.drawRect(cx - 4 * d, cy + 1.6f * d, cx + 4 * d, cy + 2.8f * d, p);
         }
     }
 }

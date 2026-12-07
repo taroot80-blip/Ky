@@ -90,6 +90,7 @@ public final class KiboardService extends InputMethodService {
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        if (!restarting) FloatService.startIfEnabled(this);
         if (view == null) return;
         long f = Prefs.of(this).getLong("forget", 0);
         if (f != seenForget) { seenForget = f; words.forgetAll(); }

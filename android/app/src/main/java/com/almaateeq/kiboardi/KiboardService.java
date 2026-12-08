@@ -285,6 +285,7 @@ public final class KiboardService extends InputMethodService {
 
     /** اختيار الألوان من اللوحة نفسها: يثبت الشكل المختار ويوقف التبديل التلقائي. */
     void setThemeId(String id) {
+        if (Unlock.themeLocked(this, Theme.byId(id))) { view.flash("افتحه من الإعدادات بمشاهدة إعلان"); return; }
         Prefs.of(this).edit().putString("theme", id).putBoolean(Prefs.AUTO_NIGHT, false).apply();
         view.setTheme(Theme.byId(id));
         view.flash(Theme.byId(id).name);

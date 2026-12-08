@@ -44,6 +44,16 @@ android {
             applicationIdSuffix '.pro'
             signingConfig hasUploadKey ? signingConfigs.upload : signingConfigs.sideload
         }
+        // النسخة المجانية ذات الإعلانات على Google Play (الإعلانات في الإعدادات فقط، لا على اللوحة)
+        // ضع معرّفاتك الحقيقية من AdMob مكان معرّفات الاختبار أدناه قبل الرفع
+        ads {
+            dimension 'dist'
+            applicationIdSuffix '.ads'
+            signingConfig hasUploadKey ? signingConfigs.upload : signingConfigs.sideload
+            manifestPlaceholders = [admobAppId: 'ca-app-pub-3940256099942544~3347511713']
+            buildConfigField 'String', 'ADMOB_BANNER', '"ca-app-pub-3940256099942544/9214589741"'
+            buildConfigField 'String', 'ADMOB_REWARDED', '"ca-app-pub-3940256099942544/5224354917"'
+        }
     }
     buildTypes {
         release {
@@ -54,4 +64,10 @@ android {
     bundle { language { enableSplit = false } }
     androidResources { noCompress += ['txt'] }
     lint { abortOnError false; checkReleaseBuilds false }
+    buildFeatures { buildConfig true }
+}
+
+dependencies {
+    adsImplementation 'com.google.android.gms:play-services-ads:23.6.0'
+    adsImplementation 'com.google.android.ump:user-messaging-platform:3.1.0'
 }

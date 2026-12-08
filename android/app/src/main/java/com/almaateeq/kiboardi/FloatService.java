@@ -43,7 +43,7 @@ public final class FloatService extends Service {
 
     /** يشغّل النتوء إن كان مفعّلًا ومسموحًا بالظهور فوق التطبيقات. */
     static void startIfEnabled(Context c) {
-        if (!Prefs.of(c).getBoolean(PREF, false) || !Settings.canDrawOverlays(c)) return;
+        if (!Prefs.of(c).getBoolean(PREF, false) || !Settings.canDrawOverlays(c) || !Unlock.active(c)) return;
         try {
             Intent i = new Intent(c, FloatService.class);
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);

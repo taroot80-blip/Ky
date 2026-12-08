@@ -61,6 +61,7 @@ final class Theme {
     /** الشكل المختار، ومع «التبديل التلقائي» يُؤخذ ليليّه أو نهاريّه حسب وضع الهاتف. */
     static Theme current(Context c) {
         Theme t = byId(Prefs.of(c).getString("theme", GOLD_NIGHT.id));
+        if (Unlock.themeLocked(c, t)) t = t.dark ? GOLD_NIGHT : GOLD_DAY;
         if (!Prefs.get(c, Prefs.AUTO_NIGHT)) return t;
         boolean night = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;

@@ -78,9 +78,12 @@ public final class KiboardService extends InputMethodService {
         super.onDestroy();
     }
 
+    private boolean locked;
+
     @Override
     public View onCreateInputView() {
         view = new KeyboardView(this);
+        locked = false;
         return view;
     }
 
@@ -90,6 +93,9 @@ public final class KiboardService extends InputMethodService {
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        // انتهت التجربة دون شراء: تظهر بطاقة الشراء مكان الحروف، مع زر للانتقال إلى لوحة أخرى
+        if (!Unlock.active(this)) { if (!locked) { locked = true; setInputView(Paywall.keyboardCard(this)); } return; }
+        if (locked) { locked = false; view = new KeyboardView(this); setInputView(view); }
         if (!restarting) FloatService.startIfEnabled(this);
         if (view == null) return;
         long f = Prefs.of(this).getLong("forget", 0);
@@ -285,7 +291,6 @@ public final class KiboardService extends InputMethodService {
 
     /** اختيار الألوان من اللوحة نفسها: يثبت الشكل المختار ويوقف التبديل التلقائي. */
     void setThemeId(String id) {
-        if (Unlock.themeLocked(this, Theme.byId(id))) { view.flash("افتحه من الإعدادات بمشاهدة إعلان"); return; }
         Prefs.of(this).edit().putString("theme", id).putBoolean(Prefs.AUTO_NIGHT, false).apply();
         view.setTheme(Theme.byId(id));
         view.flash(Theme.byId(id).name);

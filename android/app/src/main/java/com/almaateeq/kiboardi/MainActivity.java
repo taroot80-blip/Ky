@@ -125,7 +125,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         refreshSteps();
         if (accBtn != null) accBtn.setText(accLabel());
-        if (unlockBtn != null) unlockBtn.setText(unlockLabel());
+        refreshFree();
         // بعد الرجوع من إذن «الظهور فوق التطبيقات»
         if (tabSwitch != null) {
             boolean on = Prefs.of(this).getBoolean(FloatService.PREF, false) && android.provider.Settings.canDrawOverlays(this);
@@ -155,7 +155,6 @@ public final class MainActivity extends Activity {
         tabSwitch.setOnCheckedChangeListener((b, on) -> {
             Prefs.of(this).edit().putBoolean(FloatService.PREF, on).apply();
             if (!on) { FloatService.stop(this); return; }
-            if (!Unlock.active(this)) { b.setChecked(false); Prefs.of(this).edit().putBoolean(FloatService.PREF, false).apply(); askUnlock(); return; }
             if (!android.provider.Settings.canDrawOverlays(this)) {
                 if (Flavor.SALE) { overlayDisclosure(); return; }
                 Toast.makeText(this, "اسمح لكيبوردي بالظهور فوق التطبيقات ثم ارجع", Toast.LENGTH_LONG).show();
@@ -230,47 +229,41 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private TextView unlockBtn;
+    private TextView buyBtn, trialText;
+    private android.widget.FrameLayout bannerBox;
 
-    /** بطاقة النسخة المجانية: فتح المزايا يومًا بمشاهدة إعلان، أو شراء النسخة الكاملة بلا إعلانات. */
+    /** بطاقة النسخة المجانية: حالة التجربة، وزر الشراء من داخل التطبيق، واستعادة الشراء. */
     private void freeCard() {
         section("النسخة المجانية");
-        unlockBtn = button(unlockLabel(), GOLD, INK);
-        unlockBtn.setOnClickListener(v -> watchToUnlock());
-        add(unlockBtn);
-        TextView pro = button("النسخة الكاملة بلا إعلانات — Google Play", 0xFF3D2C1B, CREAM);
-        pro.setOnClickListener(v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=" + Flavor.PRO_ID))); }
-            catch (Exception e) {
-                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=" + Flavor.PRO_ID)));
-            }
-        });
-        add(pro);
+        LinearLayout c = card();
+        trialText = text("", 15, medium, CREAM);
+        c.addView(trialText);
+        addCard(c);
+        buyBtn = button("", GOLD, INK);
+        buyBtn.setOnClickListener(v -> Billing.buy(this));
+        add(buyBtn);
+        TextView restore = button("استعادة شراء سابق", 0xFF3D2C1B, CREAM);
+        restore.setOnClickListener(v -> Billing.refresh(this, true));
+        add(restore);
+        refreshFree();
+        Billing.start(this, this::refreshFree);
     }
 
-    private String unlockLabel() {
-        return Unlock.active(this) ? "✓ كل المزايا مفتوحة — بقي " + Unlock.hoursLeft(this) + " ساعة"
-                : "🎁 افتح كل المزايا 24 ساعة بمشاهدة إعلان";
-    }
-
-    private void askUnlock() {
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("ميزة من النسخة الكاملة")
-                .setMessage("أشكال «تسويق» والنتوء وإضافة الخطوط من النسخة الكاملة.\n\n"
-                        + "تستطيع فتحها كلها 24 ساعة بمشاهدة إعلان قصير، أو شراء النسخة الكاملة بلا إعلانات.")
-                .setPositiveButton("شاهد إعلانًا", (d, w) -> watchToUnlock())
-                .setNegativeButton("ليس الآن", null)
-                .show();
-    }
-
-    private void watchToUnlock() {
-        if (Unlock.active(this)) return;
-        Ads.rewarded(this, () -> {
-            Unlock.grantDay(this);
-            if (unlockBtn != null) unlockBtn.setText(unlockLabel());
-            for (Swatch s : swatches) if (s != null) s.invalidate();
-            Toast.makeText(this, "فُتحت كل المزايا 24 ساعة ✓", Toast.LENGTH_LONG).show();
-        }, () -> Toast.makeText(this, "لا يوجد إعلان الآن، حاول بعد قليل", Toast.LENGTH_SHORT).show());
+    /** يحدّث نص التجربة وزر الشراء والبانر بعد أي تغيّر في حالة الشراء. */
+    void refreshFree() {
+        if (trialText == null) return;
+        if (Unlock.owned(this)) {
+            trialText.setText("✓ النسخة الكاملة مفعّلة بلا إعلانات. شكرًا لدعمك");
+            buyBtn.setVisibility(View.GONE);
+            if (bannerBox != null) { bannerBox.removeAllViews(); bannerBox.setVisibility(View.GONE); }
+        } else if (Unlock.inTrial(this)) {
+            trialText.setText("تجربة مجانية كاملة: بقي " + Unlock.daysLeft(this) + " من " + Unlock.TRIAL_DAYS
+                    + " أيام. بعدها تتوقف اللوحة حتى تشتري النسخة الكاملة مرة واحدة، فتعمل دائمًا وتُرفع الإعلانات.");
+            buyBtn.setText("اشترِ النسخة الكاملة " + Billing.price() + " — بلا إعلانات");
+        } else {
+            trialText.setText("انتهت التجربة المجانية. اشترِ النسخة الكاملة مرة واحدة لتعود اللوحة إلى العمل دائمًا وبلا إعلانات.");
+            buyBtn.setText("اشترِ النسخة الكاملة " + Billing.price());
+        }
     }
 
     // ———————————————————— البناء ————————————————————
@@ -293,10 +286,10 @@ public final class MainActivity extends Activity {
             frame.setOrientation(LinearLayout.VERTICAL);
             frame.setBackground(bg);
             frame.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-            android.widget.FrameLayout bannerBox = new android.widget.FrameLayout(this);
+            bannerBox = new android.widget.FrameLayout(this);
             frame.addView(bannerBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             setContentView(frame);
-            Ads.start(this, () -> Ads.banner(this, bannerBox));
+            if (Unlock.showAds(this)) Ads.start(this, () -> { if (Unlock.showAds(this)) Ads.banner(this, bannerBox); });
         } else setContentView(sv);
 
         TextView title = text("كيبوردي", 34, bold, GOLD);
@@ -342,7 +335,6 @@ public final class MainActivity extends Activity {
         addCard(autoCard);
         fontBtn = button(fontLabel(), 0xFF3D2C1B, CREAM);
         fontBtn.setOnClickListener(v -> {
-            if (!Unlock.active(this)) { askUnlock(); return; }
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             try { startActivityForResult(pick, PICK_FONT); }
             catch (Exception e) { Toast.makeText(this, "لم يُفتح مدير الملفات", Toast.LENGTH_SHORT).show(); }
@@ -602,7 +594,6 @@ public final class MainActivity extends Activity {
             super(c);
             this.t = t;
             setOnClickListener(v -> {
-                if (Unlock.themeLocked(MainActivity.this, t)) { askUnlock(); return; }
                 Prefs.of(MainActivity.this).edit().putString("theme", t.id).apply();
                 for (Swatch s : swatches) if (s != null) s.invalidate();
                 v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90)
@@ -645,8 +636,7 @@ public final class MainActivity extends Activity {
             p.setTextSize(14 * dp);
             p.setTextAlign(Paint.Align.CENTER);
             p.setColor(t.text);
-            boolean locked = Unlock.themeLocked(MainActivity.this, t);
-            c.drawText(locked ? "🔒 " + t.name : t.name, w / 2, h - 12 * dp, p);
+            c.drawText(t.name, w / 2, h - 12 * dp, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(sel ? 3 * dp : dp);
             p.setColor(sel ? GOLD : 0x40FFF3DC);

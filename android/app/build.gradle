@@ -45,13 +45,13 @@ android {
             signingConfig hasUploadKey ? signingConfigs.upload : signingConfigs.sideload
         }
         // النسخة المجانية على Google Play: تجربة 3 أيام بإعلانات في الإعدادات فقط، ثم شراء داخلي kiboardi_full
-        // ضع معرّفاتك الحقيقية من AdMob مكان معرّفات الاختبار أدناه قبل الرفع
+        // معرّفات AdMob الحقيقية: التطبيق والبانر (حساب pub-3387103384174605)
         ads {
             dimension 'dist'
             applicationIdSuffix '.ads'
             signingConfig hasUploadKey ? signingConfigs.upload : signingConfigs.sideload
-            manifestPlaceholders = [admobAppId: 'ca-app-pub-3940256099942544~3347511713']
-            buildConfigField 'String', 'ADMOB_BANNER', '"ca-app-pub-3940256099942544/9214589741"'
+            manifestPlaceholders = [admobAppId: 'ca-app-pub-3387103384174605~1337356028']
+            buildConfigField 'String', 'ADMOB_BANNER', '"ca-app-pub-3387103384174605/9773928440"'
         }
     }
     buildTypes {

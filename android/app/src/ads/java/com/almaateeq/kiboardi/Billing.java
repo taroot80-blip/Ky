@@ -68,8 +68,9 @@ final class Billing {
         client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build(),
                 (r, list) -> {
                     if (r.getResponseCode() != BillingClient.BillingResponseCode.OK) return;
-                    boolean has = false;
-                    for (Purchase p : list) if (handle(p)) has = true;
+                    boolean found = false;
+                    for (Purchase p : list) if (handle(p)) found = true;
+                    final boolean has = found;
                     Unlock.setOwned(a, has);
                     notifyChange();
                     if (tell) a.runOnUiThread(() -> Toast.makeText(a,

@@ -1,6 +1,7 @@
 package com.almaateeq.kiboardi;
 
 import android.app.Activity;
+import android.content.SharedPreferences;
 import android.view.ViewGroup;
 import com.google.android.gms.ads.AdRequest;
 import com.google.android.gms.ads.AdSize;
@@ -19,7 +20,47 @@ import com.google.android.ump.UserMessagingPlatform;
 final class Ads {
     private static boolean started;
 
+    // مفتاح الإعلانات عن بُعد: لوحة almaateeq.com/ads (جدول ad_switches في Supabase).
+    // يُقرأ صفّا «all» و«kiboardi»؛ وإن تعذّر الاتصال يُعمل بآخر قيمة محفوظة (أول مرة: تعمل).
+    private static final String SB = "https://ckounswwbsfbvtwczoqn.supabase.co/rest/v1/ad_switches?select=app_id,enabled,banner&app_id=in.(all,kiboardi)";
+    private static final String KEY = "sb_publishable_5reApMleeJ9PPRSdmAD0MQ_kNlNuECa";
+
+    static boolean remoteOn(Activity a) {
+        return a.getSharedPreferences("ads_switch", 0).getBoolean("on", true);
+    }
+
+    private static void refreshSwitch(Activity a, Runnable after) {
+        new Thread(() -> {
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(SB).openConnection();
+                c.setConnectTimeout(6000); c.setReadTimeout(6000);
+                c.setRequestProperty("apikey", KEY);
+                c.setRequestProperty("Authorization", "Bearer " + KEY);
+                if (c.getResponseCode() == 200) {
+                    java.io.InputStream in = c.getInputStream();
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] b = new byte[4096]; int n;
+                    while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+                    org.json.JSONArray arr = new org.json.JSONArray(bo.toString("UTF-8"));
+                    boolean on = true;
+                    for (int i = 0; i < arr.length(); i++) {
+                        org.json.JSONObject o = arr.getJSONObject(i);
+                        if (!o.optBoolean("enabled", true)) on = false;
+                        if ("kiboardi".equals(o.optString("app_id")) && !o.optBoolean("banner", true)) on = false;
+                    }
+                    a.getSharedPreferences("ads_switch", 0).edit().putBoolean("on", on).apply();
+                }
+                c.disconnect();
+            } catch (Exception ignored) { /* بلا اتصال: تبقى آخر قيمة */ }
+            a.runOnUiThread(after);
+        }).start();
+    }
+
     static void start(Activity a, Runnable onReady) {
+        refreshSwitch(a, () -> { if (remoteOn(a)) startAds(a, onReady); });
+    }
+
+    private static void startAds(Activity a, Runnable onReady) {
         ConsentInformation ci = UserMessagingPlatform.getConsentInformation(a);
         ci.requestConsentInfoUpdate(a, new ConsentRequestParameters.Builder().build(),
                 () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(a, e -> {
@@ -38,7 +79,7 @@ final class Ads {
     }
 
     static void banner(Activity a, ViewGroup box) {
-        if (a.isFinishing() || box.getChildCount() > 0) return;
+        if (a.isFinishing() || box.getChildCount() > 0 || !remoteOn(a)) return;
         AdView v = new AdView(a);
         v.setAdUnitId(BuildConfig.ADMOB_BANNER);
         int w = (int) (a.getResources().getDisplayMetrics().widthPixels / a.getResources().getDisplayMetrics().density);

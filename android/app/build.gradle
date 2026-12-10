@@ -11,8 +11,8 @@ android {
         applicationId 'com.almaateeq.kiboardi'
         minSdk 26
         targetSdk 36
-        versionCode 21
-        versionName '3.0'
+        versionCode 22
+        versionName '3.1'
     }
     // التوقيع: المجانية دائمًا بمفتاح التثبيت المباشر فتُحدَّث فوق نفسها؛
     // ونسخة البيع بمفتاح الرفع من أسرار المستودع إن وُجد

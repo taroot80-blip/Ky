@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- نسخة VIP: لوحة مفاتيح ذهبية بثلاثة صفوف ومفتاح مسافة، داخل المنطقة الآمنة للأيقونة -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#00000000" android:strokeColor="#F2B632" android:strokeWidth="3"
+        android:pathData="M32,38 h44 a6,6 0 0 1 6,6 v22 a6,6 0 0 1 -6,6 h-44 a6,6 0 0 1 -6,-6 v-22 a6,6 0 0 1 6,-6 z" />
+    <path android:fillColor="#F2B632"
+        android:pathData="M33,45h6v5h-6z M42,45h6v5h-6z M51,45h6v5h-6z M60,45h6v5h-6z M69,45h6v5h-6z
+                          M37,53h6v5h-6z M46,53h6v5h-6z M55,53h6v5h-6z M64,53h6v5h-6z
+                          M41,62h26v4h-26z" />
+    <path android:fillColor="#FFF3DC"
+        android:pathData="M73,53h5v5h-5z" />
+    <!-- بشارة VIP: تاج ذهبي في الزاوية العليا -->
+    <path android:fillColor="#F2B632" android:strokeColor="#FFF3DC" android:strokeWidth="1.2"
+        android:pathData="M64,34 L66.5,24.5 L71,30 L74.5,22.5 L78,30 L82.5,24.5 L85,34 Z" />
+    <path android:fillColor="#FFF3DC" android:pathData="M64,35.5h21v2.6h-21z" />
+</vector>

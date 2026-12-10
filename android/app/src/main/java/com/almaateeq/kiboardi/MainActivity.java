@@ -292,7 +292,7 @@ public final class MainActivity extends Activity {
             if (Unlock.showAds(this)) Ads.start(this, () -> { if (Unlock.showAds(this)) Ads.banner(this, bannerBox); });
         } else setContentView(sv);
 
-        TextView title = text("كيبوردي", 34, bold, GOLD);
+        TextView title = text(CloudVoice.available() ? "كيبوردي VIP" : "كيبوردي", 34, bold, GOLD);
         title.setGravity(Gravity.CENTER);
         add(title);
         LaserLine laser = new LaserLine(this);
@@ -301,6 +301,7 @@ public final class MainActivity extends Activity {
         sub.setGravity(Gravity.CENTER);
         add(sub);
         if (Flavor.ADS) freeCard();
+        if (CloudVoice.available()) vipCard();
 
         section("التشغيل في ثلاث خطوات");
         step(0, "فعّل كيبوردي", "افتح قائمة لوحات المفاتيح وشغّل «كيبوردي». سيظهر تحذير أندرويد المعتاد لكل لوحة مفاتيح؛ واللوحة لا ترسل ما تكتبه إلى أي مكان.",
@@ -495,6 +496,19 @@ public final class MainActivity extends Activity {
     }
 
     // ———————————————————— أدوات البناء ————————————————————
+
+    /** بطاقة نسخة VIP: صوت Google الدقيق مفعّل */
+    private void vipCard() {
+        LinearLayout c = card();
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TR_BL, new int[]{0x55F2B632, 0x22F2B632});
+        g.setCornerRadius(18 * dp);
+        g.setStroke((int) (1.5f * dp), GOLD);
+        c.setBackground(g);
+        TextView t = text("👑  نسخة VIP", 20, bold, GOLD);
+        c.addView(t);
+        c.addView(text("صوت Google الدقيق مفعّل: المايك يكتب جملة جملة بعلامات الترقيم، وإن تعذّر يكمل بالصوت المجاني تلقائيًّا.", 14, medium, 0xE6FFF3DC));
+        addCard(c);
+    }
 
     private TextView text(String s, float sp, Typeface tf, int color) {
         TextView t = new TextView(this);

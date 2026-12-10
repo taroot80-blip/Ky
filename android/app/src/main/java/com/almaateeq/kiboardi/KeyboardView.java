@@ -553,7 +553,22 @@ final class KeyboardView extends View {
                 fill.setColor(Theme.a(th.barIcon, i == pressedTool || i == tapTool ? 0x40 : 0x22));
                 c.drawCircle(r.centerX(), r.centerY(), Math.min(r.width(), r.height()) * 0.42f, fill);
             }
-            int col = i == T_MIC || active ? barActive() : th.barIcon;
+            if (i == T_MIC && CloudVoice.available()) {
+                // نسخة VIP: هالة ذهبية متوهجة حول المايك أثناء الاستماع، ونجمة ذهبية صغيرة دائمًا
+                float rad = Math.min(r.width(), r.height()) * 0.42f;
+                if (listening) {
+                    float ph = (float) (0.5 + 0.5 * Math.sin(now / 220.0));
+                    fill.setColor(Theme.a(0xFFF2B632, (int) (40 + 60 * ph)));
+                    c.drawCircle(r.centerX(), r.centerY(), rad * (1.05f + 0.25f * ph), fill);
+                    stroke.setStrokeWidth(1.6f * dp);
+                    stroke.setColor(Theme.a(0xFFFFD36E, (int) (140 + 110 * ph)));
+                    c.drawCircle(r.centerX(), r.centerY(), rad * (0.95f + 0.12f * ph), stroke);
+                    anim = true;
+                }
+                fill.setColor(0xFFF2B632);
+                c.drawCircle(r.centerX() + rad * 0.72f, r.centerY() - rad * 0.72f, 3.2f * dp, fill);
+            }
+            int col = i == T_MIC && CloudVoice.available() ? 0xFFF2B632 : (i == T_MIC || active ? barActive() : th.barIcon);
             if (i == moveTool) col = Theme.a(col, 0x70);
             drawToolIcon(c, i, r.centerX(), r.centerY(), 22 * dp, col);
         }

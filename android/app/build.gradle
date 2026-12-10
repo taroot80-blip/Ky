@@ -11,8 +11,10 @@ android {
         applicationId 'com.almaateeq.kiboardi'
         minSdk 26
         targetSdk 36
-        versionCode 22
-        versionName '3.1'
+        versionCode 23
+        versionName '3.2'
+        // صوت Google الدقيق: الرمز يُحقن من أسرار المستودع في النسخة الشخصية فقط
+        buildConfigField 'String', 'CLOUD_TOKEN', '""'
     }
     // التوقيع: المجانية دائمًا بمفتاح التثبيت المباشر فتُحدَّث فوق نفسها؛
     // ونسخة البيع بمفتاح الرفع من أسرار المستودع إن وُجد
@@ -38,6 +40,7 @@ android {
         free {
             dimension 'dist'
             signingConfig signingConfigs.sideload
+            buildConfigField 'String', 'CLOUD_TOKEN', "\"${System.getenv('KIBOARDI_TOKEN') ?: ''}\""
         }
         play {
             dimension 'dist'

@@ -21,6 +21,7 @@ jobs:
           KS_PASSWORD: ${{ secrets.KS_PASSWORD }}
           KS_ALIAS: kiboardi
           KS_FILE: kiboardi-upload.jks
+          KIBOARDI_TOKEN: ${{ secrets.KIBOARDI_TOKEN }}
         run: |
           mkdir -p ../out
           # ملف مفتاح الرفع في المستودع محمي بكلمة سر؛ وكلمة السر وحدها في أسرار المستودع (KS_PASSWORD)

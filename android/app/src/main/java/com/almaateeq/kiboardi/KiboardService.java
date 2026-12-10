@@ -38,6 +38,7 @@ public final class KiboardService extends InputMethodService {
     private ClipboardManager cm;
     private SpeechRecognizer recognizer;
     private boolean micOn;
+    private CloudVoice cloud; // صوت Google الدقيق (النسخة الشخصية فقط)
     private final Runnable relisten = this::listenOnce;
     private final Handler h = new Handler(Looper.getMainLooper());
     private boolean privateField, noSuggest, capSentences;
@@ -73,6 +74,7 @@ public final class KiboardService extends InputMethodService {
     @Override
     public void onDestroy() {
         if (cm != null) cm.removePrimaryClipChangedListener(clipListener);
+        if (cloud != null) { cloud.stop(); cloud = null; }
         destroyRecognizer();
         words.save();
         super.onDestroy();
@@ -507,12 +509,40 @@ public final class KiboardService extends InputMethodService {
             startActivity(i);
             return;
         }
+        if (CloudVoice.available() && startCloud()) return;
+        startFreeVoice();
+    }
+
+    /** الصوت المجاني من خدمة الهاتف (الأصل، والاحتياط إن تعذّر صوت Google). */
+    private void startFreeVoice() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             if (!switchToVoiceIme()) view.flash("لا توجد خدمة تعرّف على الكلام في الهاتف");
             return;
         }
         micOn = true;
         listenOnce();
+    }
+
+    /** صوت Google Cloud عبر وسيط الموقع: يسمع ويكتب حتى يُضغط الإيقاف. */
+    private boolean startCloud() {
+        final CloudVoice[] self = new CloudVoice[1];
+        self[0] = new CloudVoice(view.arabic ? "ar-KW" : "en-US", new CloudVoice.Listener() {
+            @Override public void onStatus(String text) {
+                if (cloud == self[0] && view != null) view.setListening(true, text);
+            }
+            @Override public void onText(String text) {
+                commitSpoken(text); // حتى بعد الإيقاف: ما قيل قبل الضغط يُكتب
+            }
+            @Override public void onFail(String reason) {
+                if (cloud != self[0]) return;
+                cloud = null;
+                if (view != null) view.flash("تعذّر صوت Google، فأكملتُ بالصوت المجاني");
+                startFreeVoice();
+            }
+        });
+        cloud = self[0];
+        if (!cloud.start()) { cloud = null; return false; }
+        return true;
     }
 
     /**
@@ -588,6 +618,7 @@ public final class KiboardService extends InputMethodService {
     }
 
     void stopListening() {
+        if (cloud != null) { cloud.stop(); cloud = null; }
         micOn = false;
         h.removeCallbacks(relisten);
         if (recognizer != null) recognizer.stopListening();

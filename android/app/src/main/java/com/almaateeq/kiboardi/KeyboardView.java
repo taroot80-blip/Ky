@@ -76,9 +76,19 @@ final class KeyboardView extends View {
     boolean arabic = true, symbols, moreSymbols, tall, listening, numericOnly, folded, menuOpen;
     /** الصف فوق الحروف: 0 بلا، 1 الحركات، 2 الهمزات، 3 الأرقام */
     int extra = 1;
-    static final String[] MENU = {"الحركات", "الهمزات", "الأرقام", "بلا شريط", "خ", "ألوان"};
-    static final int[] MENU_EXTRA = {1, 2, 3, 0, -1, -2}; // -1 يفتح اختيار الخط، و-2 اختيار الألوان
-    boolean themeMenu;
+    static final String[] MENU = {"الحركات", "الهمزات", "الأرقام", "بلا شريط", "خ", "ألوان", "اقرأ"};
+    static final int[] MENU_EXTRA = {1, 2, 3, 0, -1, -2, -3}; // -1 الخط، -2 الألوان، -3 قراءة النص بالصوت
+    boolean themeMenu, layoutMenu;
+    String layoutAr = "iphone", layoutEn = "qwerty";
+    /** ترتيب أزرار الشريط العلوي: الخانة i تعرض الأداة toolOrder[i]. */
+    int[] toolOrder = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    // نقل حرف أو زر: ضغط 3 ثوانٍ يختاره، و3 ضغطات على مكانه الجديد تبدّلهما
+    private Key moveSrc, tapKey;
+    private int moveTool = -1, tapTool = -1, tapCount;
+    private long tapAt;
+    private final float[] toolFromDx = new float[TOOLS];
+    private final long[] toolMovedAt = new long[TOOLS];
+    static final long MOVE_HOLD = 3000, SLIDE_MS = 280;
     int shift; // 0 بلا، 1 حرف واحد، 2 تثبيت
     String enterLabel; // null يعني سهم السطر الجديد
     String micText = "";
@@ -111,7 +121,8 @@ final class KeyboardView extends View {
         RectF[] altRects;
         int altSel;
         int repeats;
-        Runnable longRun, repeatRun;
+        Runnable longRun, repeatRun, moveRun;
+        float curX, curY;
     }
 
     private final SparseArray<Ptr> ptrs = new SparseArray<>();
@@ -143,7 +154,15 @@ final class KeyboardView extends View {
         if (mode == MODE_EMOJI) rows = emojiRows();
         else if (mode == MODE_CLIPS) rows = clipRows();
         else if (symbols || numericOnly) rows = Layouts.symbols(moreSymbols, arabic);
-        else rows = arabic ? Layouts.arabic() : Layouts.english();
+        else {
+            android.content.SharedPreferences sp = Prefs.of(getContext());
+            layoutAr = sp.getString("layout_ar", "iphone");
+            layoutEn = sp.getString("layout_en", "qwerty");
+            rows = arabic ? Layouts.arabic(layoutAr) : Layouts.english(layoutEn);
+            applySavedOrder();
+        }
+        loadToolOrder();
+        moveSrc = null; tapKey = null;
         requestLayout();
         layoutAll();
         invalidate();
@@ -359,7 +378,10 @@ final class KeyboardView extends View {
         invalidate();
     }
 
-    private int chipCount() { return themeMenu ? Theme.ALL.length : fontMenu ? FONT_IDS.length : MENU.length; }
+    private int chipCount() {
+        if (layoutMenu) return (arabic ? Layouts.AR_IDS : Layouts.EN_IDS).length;
+        return themeMenu ? Theme.ALL.length : fontMenu ? FONT_IDS.length : MENU.length;
+    }
 
     /** خانات القائمة تبدأ من اليمين بجوار النقاط الثلاث. */
     private RectF chip(int i, int n) {
@@ -455,7 +477,23 @@ final class KeyboardView extends View {
         if (mode != MODE_KEYS && panelT < 1f) {
             c.scale(scale, scale, keysRect.centerX(), keysRect.top);
         }
-        for (List<Key> r : rows) for (Key k : r) animating |= drawKey(c, k, now);
+        for (List<Key> r : rows) for (Key k : r) {
+            int sv = c.save();
+            float tm = (now - k.movedAt) / (float) SLIDE_MS;
+            if (tm < 1f) {
+                float e = 1f - easeOut.getInterpolation(tm);
+                c.translate(k.fromDx * e, k.fromDy * e);
+                animating = true;
+            }
+            if (k == moveSrc) {
+                // الحرف المختار للنقل: يخفت لونه وينبض
+                float ph = (float) (0.5 + 0.5 * Math.sin(now / 160.0));
+                c.saveLayerAlpha(k.r.left - 4 * dp, k.r.top - 4 * dp, k.r.right + 4 * dp, k.r.bottom + 6 * dp, (int) (70 + 70 * ph));
+                animating = true;
+            }
+            animating |= drawKey(c, k, now);
+            c.restoreToCount(sv);
+        }
         if (mode == MODE_CLIPS && svc.clips().all().isEmpty()) {
             text.setTypeface(medium);
             text.setTextSize(16 * dp);
@@ -493,17 +531,33 @@ final class KeyboardView extends View {
         fill.setShader(null);
         fill.setColor(Theme.a(th.accent, 0x40));
         c.drawRect(0, toolbarH - dp, getWidth(), toolbarH, fill);
-        for (int i = 0; i < TOOLS; i++) {
-            RectF r = toolRects[i];
+        long now = SystemClock.uptimeMillis();
+        boolean anim = false;
+        for (int s = 0; s < TOOLS; s++) {
+            int i = toolOrder[s];
+            RectF r0 = toolRects[s];
+            float off = 0;
+            float tm = (now - toolMovedAt[i]) / (float) SLIDE_MS;
+            if (tm < 1f) { off = toolFromDx[i] * (1f - easeOut.getInterpolation(tm)); anim = true; }
+            RectF r = new RectF(r0.left + off, r0.top, r0.right + off, r0.bottom);
             boolean active = (i == T_TASHKEEL && extra == 1 && arabic) || (i == T_MIC && listening)
                     || (i == T_CLIPS && mode == MODE_CLIPS);
-            if (i == pressedTool || active) {
-                fill.setColor(Theme.a(th.barIcon, i == pressedTool ? 0x40 : 0x22));
+            if (i == moveTool) {
+                // الزر المختار للنقل: حلقة نابضة ولون خافت
+                float ph = (float) (0.5 + 0.5 * Math.sin(now / 160.0));
+                stroke.setStrokeWidth(2 * dp);
+                stroke.setColor(Theme.a(th.accent, (int) (120 + 120 * ph)));
+                c.drawCircle(r.centerX(), r.centerY(), Math.min(r.width(), r.height()) * 0.44f, stroke);
+                anim = true;
+            } else if (i == pressedTool || active || (moveTool >= 0 && i == tapTool)) {
+                fill.setColor(Theme.a(th.barIcon, i == pressedTool || i == tapTool ? 0x40 : 0x22));
                 c.drawCircle(r.centerX(), r.centerY(), Math.min(r.width(), r.height()) * 0.42f, fill);
             }
             int col = i == T_MIC || active ? barActive() : th.barIcon;
+            if (i == moveTool) col = Theme.a(col, 0x70);
             drawToolIcon(c, i, r.centerX(), r.centerY(), 22 * dp, col);
         }
+        if (anim) postInvalidateOnAnimation();
     }
 
     private void drawStrip(Canvas c, long now) {
@@ -565,15 +619,16 @@ final class KeyboardView extends View {
             int n = chipCount();
             for (int i = 0; i < n; i++) {
                 RectF r = chip(i, n);
-                boolean on = fontMenu ? FONT_IDS[i].equals(fontId) : MENU_EXTRA[i] == extra;
+                boolean on = layoutMenu ? (arabic ? Layouts.AR_IDS[i].equals(layoutAr) : Layouts.EN_IDS[i].equals(layoutEn))
+                        : fontMenu ? FONT_IDS[i].equals(fontId) : (MENU_EXTRA[i] == extra || (MENU_EXTRA[i] == -3 && svc.isSpeaking()));
                 fill.setColor(on ? th.accent : (pressedSugg == 10 + i ? Theme.a(th.accent, 0x50) : Theme.a(th.func, 0xE6)));
                 c.drawRoundRect(r.left + 3 * dp, r.top + 3 * dp, r.right - 3 * dp, r.bottom - 3 * dp, 9 * dp, 9 * dp, fill);
                 // كل خط يُكتب اسمه بخطه نفسه
-                text.setTypeface(fontMenu ? fontPreview[i] : bold);
-                String lbl = fontMenu ? FONT_NAMES[i] : MENU[i];
+                text.setTypeface(fontMenu && !layoutMenu ? fontPreview[i] : bold);
+                String lbl = layoutMenu ? (arabic ? Layouts.AR_NAMES : Layouts.EN_NAMES)[i] : fontMenu ? FONT_NAMES[i] : MENU[i];
                 // اسم الخيار يُصغَّر حتى يتسع داخل خانته
-                fitText(lbl, fontMenu ? 15 : (MENU_EXTRA[i] == -1 ? 17 : 12.5f), r.width() - 12 * dp);
-                text.setColor(on ? onColor(th.accent) : (MENU_EXTRA[i] < 0 && !fontMenu ? th.accent : th.text));
+                fitText(lbl, layoutMenu ? 13 : fontMenu ? 15 : (MENU_EXTRA[i] == -1 ? 17 : 12.5f), r.width() - 12 * dp);
+                text.setColor(on ? onColor(th.accent) : (!layoutMenu && MENU_EXTRA[i] < 0 && !fontMenu ? th.accent : th.text));
                 c.drawText(lbl, r.centerX(), baseline(r.centerY()), text);
             }
             return;
@@ -1019,23 +1074,28 @@ final class KeyboardView extends View {
         // لمسة جديدة تُنهي المفتاح السابق فورًا، فتبقى الكتابة السريعة بإصبعين صحيحة
         for (int i = ptrs.size() - 1; i >= 0; i--) {
             Ptr o = ptrs.valueAt(i);
-            if (o.region == 0 && o.key != null && o.key.isLetter() && !o.key.split && o.alts == null && !o.longFired) {
+            if (moveSrc == null && o.region == 0 && o.key != null && o.key.isLetter() && !o.key.split && o.alts == null && !o.longFired) {
                 fire(o.key);
                 release(o);
                 ptrs.removeAt(i);
             }
         }
         Ptr p = new Ptr();
-        p.downX = p.lastX = x;
-        p.downY = y;
+        p.downX = p.lastX = p.curX = x;
+        p.downY = p.curY = y;
         if (folded && y >= toolbarH) return;
         ptrs.put(id, p);
         if (y < toolbarH) {
             p.region = 1;
-            pressedTool = indexIn(toolRects, x, y);
+            pressedTool = slotTool(indexIn(toolRects, x, y));
             svc.feedback(this);
             p.rawDownY = rawY;
             p.startScale = scale;
+            if (moveTool >= 0) { invalidate(); return; }
+            if (pressedTool >= 0) {
+                p.moveRun = () -> startToolMove(p);
+                h.postDelayed(p.moveRun, MOVE_HOLD);
+            }
             if (pressedTool == T_COPY) {
                 p.longRun = () -> { p.longFired = true; svc.onTool(T_COPY, true); pressedTool = -1; invalidate(); };
                 h.postDelayed(p.longRun, 450);
@@ -1053,9 +1113,172 @@ final class KeyboardView extends View {
             svc.feedback(this);
         } else {
             p.region = 0;
-            press(p, keyAt(x, y));
+            if (moveSrc != null) {
+                // في وضع النقل لا يُكتب شيء: الضغطات تختار المكان الجديد
+                p.key = keyAt(x, y);
+                if (p.key != null) p.key.down = true;
+                svc.feedback(this);
+            } else press(p, keyAt(x, y));
         }
         invalidate();
+    }
+
+    // ———————————————————— نقل الحروف والأزرار ————————————————————
+
+    private int slotTool(int slot) { return slot >= 0 && slot < TOOLS ? toolOrder[slot] : -1; }
+
+    private boolean movable(Key k) {
+        return k != null && mode == MODE_KEYS && !symbols && !numericOnly && k.isLetter() && !k.split
+                && !Layouts.LAYOUT_KEY.equals(k.text) && rowOf(k) >= 0 && rowOf(k) < 3;
+    }
+
+    private int rowOf(Key k) {
+        for (int i = 0; i < rows.size(); i++) if (rows.get(i).contains(k)) return i;
+        return -1;
+    }
+
+    private boolean stillHolding(Ptr p) {
+        return Math.hypot(p.curX - p.downX, p.curY - p.downY) < 14 * dp && !p.resizing && !p.moved;
+    }
+
+    private void startMove(Ptr p) {
+        Key k = p.key;
+        if (!movable(k) || !stillHolding(p)) return;
+        p.longFired = true;
+        p.alts = null;
+        if (popupOwner == p) popupOwner = null;
+        moveSrc = k; tapKey = null; tapCount = 0;
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        flash("اضغط 3 مرات على الحرف الذي تريد مكانه، أو المس «" + k.label + "» للإلغاء");
+        invalidate();
+    }
+
+    private void startToolMove(Ptr p) {
+        if (pressedTool < 0 || !stillHolding(p)) return;
+        p.longFired = true;
+        moveTool = pressedTool; tapTool = -1; tapCount = 0;
+        pressedTool = -1;
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        flash("اضغط 3 مرات على الزر الذي تريد مكانه، أو المسه هو للإلغاء");
+        invalidate();
+    }
+
+    private boolean thirdTap(boolean same) {
+        long now = SystemClock.uptimeMillis();
+        tapCount = same && now - tapAt < 800 ? tapCount + 1 : 1;
+        tapAt = now;
+        return tapCount >= 3;
+    }
+
+    private void moveTap(Key t) {
+        if (t == null) return;
+        if (t == moveSrc || !movable(t)) { moveSrc = null; tapKey = null; flash("أُلغي النقل"); return; }
+        boolean done = thirdTap(t == tapKey);
+        tapKey = t;
+        if (!done) { flash("«" + t.label + "»  " + tapCount + " من 3"); return; }
+        Key a = moveSrc;
+        moveSrc = null; tapKey = null;
+        swapKeys(a, t);
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        flash("تبادل «" + a.label + "» و«" + t.label + "» مكانيهما");
+    }
+
+    private void toolTap(int t) {
+        if (t < 0) return;
+        if (t == moveTool) { moveTool = -1; tapTool = -1; flash("أُلغي النقل"); return; }
+        boolean done = thirdTap(t == tapTool);
+        tapTool = t;
+        if (!done) { flash("الزر  " + tapCount + " من 3"); return; }
+        int a = moveTool, sa = -1, sb = -1;
+        moveTool = -1; tapTool = -1;
+        for (int i = 0; i < TOOLS; i++) { if (toolOrder[i] == a) sa = i; if (toolOrder[i] == t) sb = i; }
+        if (sa < 0 || sb < 0) return;
+        toolOrder[sa] = t; toolOrder[sb] = a;
+        long now = SystemClock.uptimeMillis();
+        // الزر a صار في الخانة sb فيبدأ انزلاقه من sa، والزر t بالعكس
+        toolFromDx[a] = toolRects[sa].left - toolRects[sb].left;
+        toolFromDx[t] = toolRects[sb].left - toolRects[sa].left;
+        toolMovedAt[a] = toolMovedAt[t] = now;
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < TOOLS; i++) b.append(i > 0 ? "," : "").append(toolOrder[i]);
+        Prefs.of(getContext()).edit().putString("tools_order", b.toString()).apply();
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        flash("تبادل الزران مكانيهما");
+        invalidate();
+    }
+
+    private void swapKeys(Key a, Key b) {
+        int ra = rowOf(a), rb = rowOf(b);
+        if (ra < 0 || rb < 0) return;
+        float ax = a.r.left, ay = a.r.top, bx = b.r.left, by = b.r.top;
+        List<Key> la = rows.get(ra), lb = rows.get(rb);
+        int ia = la.indexOf(a), ib = lb.indexOf(b);
+        la.set(ia, b);
+        lb.set(ib, a);
+        layoutAll();
+        long now = SystemClock.uptimeMillis();
+        a.fromDx = ax - a.r.left; a.fromDy = ay - a.r.top; a.movedAt = now;
+        b.fromDx = bx - b.r.left; b.fromDy = by - b.r.top; b.movedAt = now;
+        saveOrder();
+        invalidate();
+    }
+
+    private String orderKey() { return arabic ? "order_ar_" + layoutAr : "order_en_" + layoutEn; }
+
+    private List<Key> letterSlots() {
+        List<Key> out = new ArrayList<>();
+        for (int i = 0; i < 3 && i < rows.size(); i++) for (Key k : rows.get(i)) if (movable(k)) out.add(k);
+        return out;
+    }
+
+    private void saveOrder() {
+        StringBuilder b = new StringBuilder();
+        for (Key k : letterSlots()) b.append(b.length() > 0 ? "\u0001" : "").append(k.label);
+        Prefs.of(getContext()).edit().putString(orderKey(), b.toString()).apply();
+    }
+
+    /** يعيد ترتيب الحروف كما حفظها المستخدم لهذا النمط، إن طابقت حروفه حروف النمط. */
+    private void applySavedOrder() {
+        String saved = Prefs.of(getContext()).getString(orderKey(), null);
+        if (saved == null || saved.isEmpty()) return;
+        String[] labels = saved.split("\u0001");
+        List<Key> slots = letterSlots();
+        if (labels.length != slots.size()) return;
+        java.util.Map<String, Key> byLabel = new java.util.HashMap<>();
+        for (Key k : slots) byLabel.put(k.label, k);
+        for (String l : labels) if (!byLabel.containsKey(l)) return;
+        int n = 0;
+        for (int i = 0; i < 3; i++) {
+            List<Key> r = rows.get(i);
+            for (int j = 0; j < r.size(); j++) if (movable(r.get(j))) r.set(j, byLabel.get(labels[n++]));
+        }
+    }
+
+    private void loadToolOrder() {
+        String s = Prefs.of(getContext()).getString("tools_order", null);
+        int[] def = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+        toolOrder = def;
+        if (s == null) return;
+        String[] parts = s.split(",");
+        if (parts.length != TOOLS) return;
+        int[] o = new int[TOOLS];
+        boolean[] seen = new boolean[TOOLS];
+        try {
+            for (int i = 0; i < TOOLS; i++) {
+                o[i] = Integer.parseInt(parts[i]);
+                if (o[i] < 0 || o[i] >= TOOLS || seen[o[i]]) return;
+                seen[o[i]] = true;
+            }
+        } catch (NumberFormatException e) { return; }
+        toolOrder = o;
+    }
+
+    /** يحفظ نمط الترتيب المختار للغة الحالية ويعيد بناء اللوحة. */
+    private void chooseLayout(int i) {
+        String id = (arabic ? Layouts.AR_IDS : Layouts.EN_IDS)[i];
+        Prefs.of(getContext()).edit().putString(arabic ? "layout_ar" : "layout_en", id).apply();
+        rebuild();
+        flash("ترتيب " + (arabic ? Layouts.AR_NAMES : Layouts.EN_NAMES)[i]);
     }
 
     private void press(Ptr p, Key k) {
@@ -1081,6 +1304,10 @@ final class KeyboardView extends View {
         if (hasLong) {
             p.longRun = () -> longPress(p);
             h.postDelayed(p.longRun, k.code == Layouts.SPACE ? 550 : 330);
+        }
+        if (movable(k)) {
+            p.moveRun = () -> startMove(p);
+            h.postDelayed(p.moveRun, MOVE_HOLD);
         }
     }
 
@@ -1116,6 +1343,9 @@ final class KeyboardView extends View {
     private void move(int id, float x, float y, float rawY) {
         Ptr p = ptrs.get(id);
         if (p == null) return;
+        p.curX = x; p.curY = y;
+        if (p.moveRun != null && Math.hypot(x - p.downX, y - p.downY) > 14 * dp) { h.removeCallbacks(p.moveRun); p.moveRun = null; }
+        if (p.region == 0 && moveSrc != null) return;
         if (p.region == 1 && pressedTool == T_FOLD && !folded) {
             // سحب السهم: إلى الأعلى تكبر اللوحة وحروفها، وإلى الأسفل تصغر
             float dy = rawY - p.rawDownY;
@@ -1134,7 +1364,7 @@ final class KeyboardView extends View {
             return;
         }
         if (p.region == 1) {
-            int t = indexIn(toolRects, x, y);
+            int t = slotTool(indexIn(toolRects, x, y));
             if (t != pressedTool && pressedTool != -1) { pressedTool = -1; cancelLong(p); invalidate(); }
             return;
         }
@@ -1186,22 +1416,25 @@ final class KeyboardView extends View {
             if (p.region == 1 && p.resizing) {
                 svc.saveScale(scale);
             } else if (p.region == 1) {
-                int t = indexIn(toolRects, x, y);
-                if (t >= 0 && t == pressedTool && !p.longFired) svc.onTool(t, false);
+                int t = slotTool(indexIn(toolRects, x, y));
+                if (moveTool >= 0 && !p.longFired) toolTap(t);
+                else if (t >= 0 && t == pressedTool && !p.longFired) svc.onTool(t, false);
                 pressedTool = -1;
             } else if (p.region == 2) {
                 if (listening) svc.stopListening();
                 else {
                     if (pressedSugg == -3 && emojiRect.contains(x, y)) {
-                        menuOpen = fontMenu = themeMenu = false;
+                        menuOpen = fontMenu = themeMenu = layoutMenu = false;
                         openMode(mode == MODE_EMOJI ? MODE_KEYS : MODE_EMOJI);
                     } else if (pressedSugg == -2 && dotsRect.contains(x, y)) {
                         menuOpen = !menuOpen;
-                        fontMenu = themeMenu = false;
+                        fontMenu = themeMenu = layoutMenu = false;
                     } else if (menuOpen) {
                         int m = chipAt(x, y);
                         if (m >= 0 && 10 + m == pressedSugg) {
-                            if (themeMenu) { menuOpen = themeMenu = false; svc.setThemeId(Theme.ALL[m].id); }
+                            if (layoutMenu) { menuOpen = layoutMenu = false; chooseLayout(m); }
+                            else if (themeMenu) { menuOpen = themeMenu = false; svc.setThemeId(Theme.ALL[m].id); }
+                            else if (MENU_EXTRA[m] == -3) { menuOpen = false; svc.toggleSpeak(); }
                             else if (fontMenu) { menuOpen = fontMenu = false; svc.setFont(FONT_IDS[m]); }
                             else if (MENU_EXTRA[m] == -1) fontMenu = true;
                             else if (MENU_EXTRA[m] == -2) themeMenu = true;
@@ -1218,10 +1451,16 @@ final class KeyboardView extends View {
                 String[] items = extraItems();
                 if (t >= 0 && t == pressedTash && t < items.length) svc.onText(items[t]);
                 pressedTash = -1;
+            } else if (p.key != null && moveSrc != null && !p.longFired) {
+                moveTap(keyAt(x, y) == p.key ? p.key : null);
             } else if (p.key != null) {
                 if (p.alts != null) {
                     String s = p.alts[p.altSel];
-                    svc.onText(shift > 0 && !arabic ? s.toUpperCase() : s);
+                    if (Layouts.LAYOUT_KEY.equals(s)) {
+                        // رمز ⌨ يفتح أنماط ترتيب الحروف في شريط الاقتراحات
+                        menuOpen = layoutMenu = true;
+                        fontMenu = themeMenu = false;
+                    } else svc.onText(shift > 0 && !arabic ? s.toUpperCase() : s);
                 } else if (!p.longFired && !p.moved && p.key.code != Layouts.DEL) {
                     if (p.key.split && p.downY > p.key.r.centerY()) svc.hideKeyboard();
                     else fire(p.key);
@@ -1264,6 +1503,7 @@ final class KeyboardView extends View {
 
     private void cancelLong(Ptr p) {
         if (p.longRun != null) { h.removeCallbacks(p.longRun); p.longRun = null; }
+        if (p.moveRun != null) { h.removeCallbacks(p.moveRun); p.moveRun = null; }
     }
 
     private void release(Ptr p) {

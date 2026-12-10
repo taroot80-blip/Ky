@@ -20,6 +20,8 @@ final class Layouts {
         long releasedAt;      // لتلاشي الوهج بعد الرفع
         boolean down;
         boolean split;        // مفتاح النقطة: نصفه العلوي نقطة، والسفلي يُخفي اللوحة
+        float fromDx, fromDy; // انزلاق الحرف إلى مكانه الجديد بعد التبديل
+        long movedAt;
 
         Key(String label, String text, int code, float w) {
             this.label = label; this.text = text; this.code = code; this.w = w;
@@ -91,6 +93,99 @@ final class Layouts {
         s.add(f("", ENTER, 1.5f));
         rows.add(s);
         return rows;
+    }
+
+    // ———————————————— أنماط ترتيب الحروف ————————————————
+    static final String LAYOUT_KEY = "⌨"; // يظهر في الضغط المطوّل على ل وk ليفتح الأنماط
+    static final String[] AR_IDS = {"iphone", "windows", "android", "abc"};
+    static final String[] AR_NAMES = {"آيفون", "ويندوز", "أندرويد", "أبجدي"};
+    static final String[] EN_IDS = {"qwerty", "azerty", "qwertz", "dvorak", "colemak", "abc"};
+    static final String[] EN_NAMES = {"QWERTY", "AZERTY", "QWERTZ", "Dvorak", "Colemak", "ABC"};
+
+    private static String[][] arPreset(String id) {
+        switch (id) {
+            case "windows": return new String[][]{
+                    {"ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "د"},
+                    {"ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط"},
+                    {"ذ", "ئ", "ء", "ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ"}};
+            case "android": return new String[][]{
+                    {"ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج"},
+                    {"ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط"},
+                    {"ذ", "ء", "ؤ", "ر", "ى", "ة", "و", "ز", "ظ", "د"}};
+            case "abc": return new String[][]{
+                    {"ا", "ب", "ت", "ث", "ج", "ح", "خ", "د", "ذ", "ر"},
+                    {"ز", "س", "ش", "ص", "ض", "ط", "ظ", "ع", "غ", "ف"},
+                    {"ق", "ك", "ل", "م", "ن", "ه", "و", "ي", "ة", "ى"}};
+            default: return null;
+        }
+    }
+
+    private static String[][] enPreset(String id) {
+        switch (id) {
+            case "azerty": return new String[][]{{"a", "z", "e", "r", "t", "y", "u", "i", "o", "p"},
+                    {"q", "s", "d", "f", "g", "h", "j", "k", "l", "m"}, {"w", "x", "c", "v", "b", "n"}};
+            case "qwertz": return new String[][]{{"q", "w", "e", "r", "t", "z", "u", "i", "o", "p"},
+                    {"a", "s", "d", "f", "g", "h", "j", "k", "l"}, {"y", "x", "c", "v", "b", "n", "m"}};
+            case "dvorak": return new String[][]{{"p", "y", "f", "g", "c", "r", "l"},
+                    {"a", "o", "e", "u", "i", "d", "h", "t", "n", "s"}, {"q", "j", "k", "x", "b", "m", "w", "v", "z"}};
+            case "colemak": return new String[][]{{"q", "w", "f", "p", "g", "j", "l", "u", "y"},
+                    {"a", "r", "s", "t", "d", "h", "n", "e", "i", "o"}, {"z", "x", "c", "v", "b", "k", "m"}};
+            case "abc": return new String[][]{{"a", "b", "c", "d", "e", "f", "g", "h", "i"},
+                    {"j", "k", "l", "m", "n", "o", "p", "q", "r"}, {"s", "t", "u", "v", "w", "x", "y", "z"}};
+            default: return null;
+        }
+    }
+
+    /** أشكال الضغط المطوّل للحروف التي لا تظهر مستقلة في الترتيب الأساسي. */
+    private static String[] extraAlts(String l) {
+        switch (l) {
+            case "ء": return new String[]{"أ", "إ", "ؤ", "ئ"};
+            case "ؤ": return new String[]{"ء", "و"};
+            case "ئ": return new String[]{"ء", "ى", "ي"};
+            case "لا": return new String[]{"لأ", "لإ", "لآ"};
+            default: return null;
+        }
+    }
+
+    private static List<List<Key>> fromPreset(List<List<Key>> base, String[][] p, boolean ar) {
+        java.util.Map<String, String[]> alts = new java.util.HashMap<>();
+        for (int i = 0; i < 3; i++) for (Key x : base.get(i)) if (x.isLetter()) alts.put(x.label, x.alts);
+        List<List<Key>> rows = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            List<Key> r = new ArrayList<>();
+            if (!ar && i == 2) r.add(f("", SHIFT, 1.5f));
+            for (String l : p[i]) {
+                Key x = k(l);
+                x.alts = alts.containsKey(l) ? alts.get(l) : extraAlts(l);
+                r.add(x);
+            }
+            if (i == 2) r.add(f("", DEL, ar ? 1f : 1.5f));
+            rows.add(r);
+        }
+        rows.add(base.get(3));
+        return rows;
+    }
+
+    /** يضيف رمز الأنماط ⌨ إلى آخر أشكال الحرف (ل في العربية وk في الإنجليزية). */
+    private static List<List<Key>> withLayoutKey(List<List<Key>> rows, String label) {
+        for (int i = 0; i < 3; i++) for (Key x : rows.get(i)) if (label.equals(x.label)) {
+            int n = x.alts == null ? 0 : x.alts.length;
+            String[] a = new String[n + 1];
+            if (n > 0) System.arraycopy(x.alts, 0, a, 0, n);
+            a[n] = LAYOUT_KEY;
+            x.alts = a;
+        }
+        return rows;
+    }
+
+    static List<List<Key>> arabic(String id) {
+        String[][] p = arPreset(id);
+        return withLayoutKey(p == null ? arabic() : fromPreset(arabic(), p, true), "ل");
+    }
+
+    static List<List<Key>> english(String id) {
+        String[][] p = enPreset(id);
+        return withLayoutKey(p == null ? english() : fromPreset(english(), p, false), "k");
     }
 
     /** علامة تشكيل مفردة تُعرض على تطويل حتى تظهر. */

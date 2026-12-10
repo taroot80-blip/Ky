@@ -15,6 +15,8 @@ import android.os.SystemClock;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.HapticFeedbackConstants;
@@ -76,6 +78,7 @@ public final class KiboardService extends InputMethodService {
         if (cm != null) cm.removePrimaryClipChangedListener(clipListener);
         if (cloud != null) { cloud.stop(); cloud = null; }
         destroyRecognizer();
+        if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
         words.save();
         super.onDestroy();
     }
@@ -438,6 +441,64 @@ public final class KiboardService extends InputMethodService {
     }
 
     // ———————————————————— شريط الأدوات ————————————————————
+
+    // ———————————————— قراءة النص بالصوت ————————————————
+    private TextToSpeech tts;
+    private boolean ttsReady, speaking;
+    private String pendingSpeak;
+
+    boolean isSpeaking() { return speaking; }
+
+    /** يقرأ النص المحدد، أو نص الحقل كله إن لم يُحدَّد شيء؛ والضغط مرة ثانية يوقف القراءة. */
+    void toggleSpeak() {
+        if (speaking && tts != null) { tts.stop(); speaking = false; if (view != null) view.flash("توقفت القراءة"); return; }
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence sel = ic.getSelectedText(0);
+        String text;
+        if (sel != null && sel.length() > 0) text = sel.toString();
+        else {
+            CharSequence b = ic.getTextBeforeCursor(4000, 0), a = ic.getTextAfterCursor(4000, 0);
+            text = (b == null ? "" : b.toString()) + (a == null ? "" : a.toString());
+        }
+        text = text.trim();
+        if (text.isEmpty()) { if (view != null) view.flash("لا يوجد نص لقراءته"); return; }
+        if (tts == null) {
+            pendingSpeak = text;
+            tts = new TextToSpeech(this, st -> {
+                ttsReady = st == TextToSpeech.SUCCESS;
+                if (!ttsReady) { if (view != null) view.flash("القراءة بالصوت غير متاحة على هذا الهاتف"); return; }
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override public void onStart(String id) { speaking = true; post(); }
+                    @Override public void onDone(String id) { speaking = false; post(); }
+                    @Override public void onError(String id) { speaking = false; post(); }
+                    private void post() { new Handler(Looper.getMainLooper()).post(() -> { if (view != null) view.invalidate(); }); }
+                });
+                if (pendingSpeak != null) { speakNow(pendingSpeak); pendingSpeak = null; }
+            });
+        } else if (ttsReady) speakNow(text);
+    }
+
+    private void speakNow(String text) {
+        boolean ar = false;
+        for (int i = 0; i < text.length() && i < 200; i++) {
+            char c = text.charAt(i);
+            if (c >= '\u0600' && c <= '\u06FF') { ar = true; break; }
+        }
+        java.util.Locale loc = ar ? new java.util.Locale("ar") : java.util.Locale.US;
+        int r = tts.setLanguage(loc);
+        if (ar && (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)) {
+            if (view != null) view.flash("ثبّت الصوت العربي من إعدادات «تحويل النص إلى كلام» في الهاتف");
+            try {
+                Intent i = new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception ignored) { }
+            return;
+        }
+        speaking = true;
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "kiboardi");
+        if (view != null) view.flash("يقرأ النص… اضغط «اقرأ» مرة أخرى لإيقافه");
+    }
 
     void onTool(int t, boolean longPress) {
         InputConnection ic = getCurrentInputConnection();

@@ -11,8 +11,8 @@ android {
         applicationId 'com.almaateeq.kiboardi'
         minSdk 26
         targetSdk 36
-        versionCode 24
-        versionName '3.2.1'
+        versionCode 25
+        versionName '3.2.2'
         // صوت Google الدقيق: الرمز يُحقن من أسرار المستودع في النسخة الشخصية فقط
         buildConfigField 'String', 'CLOUD_TOKEN', '""'
     }

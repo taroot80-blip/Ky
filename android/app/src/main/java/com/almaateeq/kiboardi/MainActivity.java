@@ -426,6 +426,8 @@ public final class MainActivity extends Activity {
             add(privacy);
         }
 
+        aboutSection();
+
         TextView credit = text("قاموس الكلمات من مشروع wordfreq (رخصة CC BY-SA 4.0)، والخطوط تجوال والقاهرة ونوتو نسخ والمركزي Markazi Text (رخصة OFL).", 12, medium, 0x80FFF3DC);
         credit.setGravity(Gravity.CENTER);
         add(credit);
@@ -507,6 +509,46 @@ public final class MainActivity extends Activity {
         TextView t = text("👑  نسخة VIP", 20, bold, GOLD);
         c.addView(t);
         c.addView(text("صوت Google الدقيق مفعّل: المايك يكتب جملة جملة بعلامات الترقيم، وإن تعذّر يكمل بالصوت المجاني تلقائيًّا.", 14, medium, 0xE6FFF3DC));
+        addCard(c);
+    }
+
+    /** «حول كيبوردي»: الميزات التي يتقدّم بها على لوحات المفاتيح الأخرى */
+    private void aboutSection() {
+        section("حول كيبوردي");
+        LinearLayout c = card();
+        TextView head = text((CloudVoice.available() ? "كيبوردي VIP" : "كيبوردي") + " · الإصدار " + versionName(), 18, bold, GOLD);
+        c.addView(head);
+        c.addView(text("لوحة مفاتيح عربية صُمّمت للكاتب العربي أولًا، وفيها ما لا تجمعه لوحة أخرى:", 14, medium, 0xD9FFF3DC));
+        java.util.List<String[]> f = new java.util.ArrayList<>();
+        if (CloudVoice.available())
+            f.add(new String[]{"👑", "صوت Google الدقيق", "يكتب كلامك جملةً جملةً بعلامات الترقيم، وإن انقطع أكمل بالصوت المجاني تلقائيًّا."});
+        f.add(new String[]{"🎙️", "مايك لا يتوقف", "يسمع ويكتب باستمرار حتى تضغط الإيقاف، لا جملة واحدة ثم يسكت كبقية اللوحات."});
+        f.add(new String[]{"✋", "رتّب لوحتك بيدك", "اضغط أي حرف أو زر 3 ثوانٍ ثم المس مكانه الجديد 3 مرات، فيتبادلان ويُحفظ ترتيبك."});
+        f.add(new String[]{"⌨️", "كل أنماط الترتيب", "آيفون وويندوز وأندرويد والأبجدي للعربية، وQWERTY وAZERTY وQWERTZ وDvorak وColemak للإنجليزية."});
+        f.add(new String[]{"ً", "تشكيل وهمزات بلمسة", "صف كامل للحركات والتنوين والشدة والسكون، وصف للهمزات أ إ آ ء ٱ."});
+        f.add(new String[]{"🔊", "يقرأ لك ما كتبت", "«اقرأ» تنطق النص المحدد أو نص الحقل كله بصوت واضح."});
+        f.add(new String[]{"🧠", "اقتراحات تتعلّمك", "تتعلم كلماتك وتتطور معك، وتبقى على هاتفك وحده فلا تُرسل إلى أي مكان."});
+        f.add(new String[]{"📋", "حافظة وأدوات تحرير", "آخر 20 نصًّا نسخته، والتراجع والإعادة، والنسخ والقص واللصق وتحديد الكل في الشريط."});
+        f.add(new String[]{"🎨", "خطوط وألوان عربية", "خطوط عربية جميلة تختارها للمفاتيح، وأربعة أشكال ذهبية وخضراء للنهار والليل."});
+        f.add(new String[]{"👆", "تحكّم بالسحب", "اسحب على المسافة لتحريك المؤشر بدقة، وانزلق بين الحروف للكتابة السريعة."});
+        for (String[] x : f) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, (int) (10 * dp), 0, 0);
+            TextView ic = text(x[0], 20, bold, GOLD);
+            ic.setGravity(Gravity.CENTER);
+            row.addView(ic, new LinearLayout.LayoutParams((int) (36 * dp), ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(text(x[1], 16, bold, CREAM));
+            col.addView(text(x[2], 13.5f, medium, 0xBFFFF3DC));
+            row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            c.addView(row);
+        }
+        TextView by = text("صُنع في الكويت بيد محمد علي المعاتيق", 13, medium, 0x99FFF3DC);
+        by.setGravity(Gravity.CENTER);
+        by.setPadding(0, (int) (14 * dp), 0, 0);
+        c.addView(by);
         addCard(c);
     }
 

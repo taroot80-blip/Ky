@@ -92,6 +92,7 @@ final class KeyboardView extends View {
     int shift; // 0 بلا، 1 حرف واحد، 2 تثبيت
     String enterLabel; // null يعني سهم السطر الجديد
     String micText = "";
+    private final RectF speakRect = new RectF();
     private List<String> suggestions = Collections.emptyList();
     private String status;
     private long statusAt;
@@ -595,6 +596,24 @@ final class KeyboardView extends View {
         }
         drawEmojiButton(c);
         drawDots(c);
+        if (svc.isSpeaking() && !menuOpen && (status == null || now - statusAt >= 1600)) {
+            // زر «اقرأ» ظاهر أثناء القراءة: المس مرتين للإيقاف
+            float ph = (float) (0.5 + 0.5 * Math.sin(now / 200.0));
+            float w = Math.min(getWidth() - 120 * dp, 250 * dp), h = stripRect.height() * 0.74f;
+            speakRect.set(getWidth() / 2f - w / 2, y - h / 2, getWidth() / 2f + w / 2, y + h / 2);
+            fill.setColor(Theme.a(th.accent, (int) (40 + 40 * ph)));
+            c.drawRoundRect(speakRect, h / 2, h / 2, fill);
+            stroke.setStrokeWidth(1.4f * dp);
+            stroke.setColor(th.accent);
+            c.drawRoundRect(speakRect, h / 2, h / 2, stroke);
+            text.setTypeface(bold);
+            text.setTextSize(14 * dp);
+            text.setColor(th.text);
+            c.drawText("🔊 اقرأ · المس مرتين للإيقاف", speakRect.centerX(), baseline(y), text);
+            postInvalidateOnAnimation();
+            return;
+        }
+        speakRect.setEmpty();
         if (status != null && now - statusAt < 1600) {
             text.setTypeface(bold);
             text.setTextSize(15 * dp);
@@ -641,6 +660,7 @@ final class KeyboardView extends View {
                 // كل خط يُكتب اسمه بخطه نفسه
                 text.setTypeface(fontMenu && !layoutMenu ? fontPreview[i] : bold);
                 String lbl = layoutMenu ? (arabic ? Layouts.AR_NAMES : Layouts.EN_NAMES)[i] : fontMenu ? FONT_NAMES[i] : MENU[i];
+                if (!layoutMenu && !fontMenu && !themeMenu && MENU_EXTRA[i] == -3 && svc.isSpeaking()) lbl = "اقرأ ×٢ إيقاف";
                 // اسم الخيار يُصغَّر حتى يتسع داخل خانته
                 fitText(lbl, layoutMenu ? 13 : fontMenu ? 15 : (MENU_EXTRA[i] == -1 ? 17 : 12.5f), r.width() - 12 * dp);
                 text.setColor(on ? onColor(th.accent) : (!layoutMenu && MENU_EXTRA[i] < 0 && !fontMenu ? th.accent : th.text));
@@ -1444,12 +1464,14 @@ final class KeyboardView extends View {
                     } else if (pressedSugg == -2 && dotsRect.contains(x, y)) {
                         menuOpen = !menuOpen;
                         fontMenu = themeMenu = layoutMenu = false;
+                    } else if (!menuOpen && svc.isSpeaking() && speakRect.contains(x, y)) {
+                        svc.toggleSpeak();
                     } else if (menuOpen) {
                         int m = chipAt(x, y);
                         if (m >= 0 && 10 + m == pressedSugg) {
                             if (layoutMenu) { menuOpen = layoutMenu = false; chooseLayout(m); }
                             else if (themeMenu) { menuOpen = themeMenu = false; svc.setThemeId(Theme.ALL[m].id); }
-                            else if (MENU_EXTRA[m] == -3) { menuOpen = false; svc.toggleSpeak(); }
+                            else if (MENU_EXTRA[m] == -3) { if (!svc.isSpeaking()) menuOpen = false; svc.toggleSpeak(); if (!svc.isSpeaking()) menuOpen = false; }
                             else if (fontMenu) { menuOpen = fontMenu = false; svc.setFont(FONT_IDS[m]); }
                             else if (MENU_EXTRA[m] == -1) fontMenu = true;
                             else if (MENU_EXTRA[m] == -2) themeMenu = true;

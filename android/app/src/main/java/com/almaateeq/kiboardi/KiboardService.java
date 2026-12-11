@@ -144,6 +144,7 @@ public final class KiboardService extends InputMethodService {
     public void onFinishInputView(boolean finishing) {
         super.onFinishInputView(finishing);
         stopListening();
+        if (speaking) stopSpeak(); // لا تبقى القراءة بعد إغلاق اللوحة
         words.save();
     }
 
@@ -449,9 +450,27 @@ public final class KiboardService extends InputMethodService {
 
     boolean isSpeaking() { return speaking; }
 
-    /** يقرأ النص المحدد، أو نص الحقل كله إن لم يُحدَّد شيء؛ والضغط مرة ثانية يوقف القراءة. */
+    private long lastStopTap;
+
+    /** يوقف القراءة فورًا. */
+    void stopSpeak() {
+        if (tts != null) tts.stop();
+        speaking = false;
+        pendingSpeak = null;
+        if (view != null) { view.flash("توقفت القراءة"); view.invalidate(); }
+    }
+
+    /**
+     * زر «اقرأ»: لا تبدأ القراءة إلا بلمسة منك. وأثناء القراءة يوقفها الضغط على «اقرأ» مرتين متتاليتين،
+     * واللمسة الواحدة تذكّرك بذلك فقط حتى لا تتوقف القراءة خطأً.
+     */
     void toggleSpeak() {
-        if (speaking && tts != null) { tts.stop(); speaking = false; if (view != null) view.flash("توقفت القراءة"); return; }
+        if (speaking) {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastStopTap < 450) { lastStopTap = 0; stopSpeak(); }
+            else { lastStopTap = now; if (view != null) view.flash("اضغط «اقرأ» مرتين لإيقاف القراءة"); }
+            return;
+        }
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         CharSequence sel = ic.getSelectedText(0);
@@ -497,7 +516,7 @@ public final class KiboardService extends InputMethodService {
         }
         speaking = true;
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "kiboardi");
-        if (view != null) view.flash("يقرأ النص… اضغط «اقرأ» مرة أخرى لإيقافه");
+        if (view != null) view.flash("يقرأ النص… اضغط «اقرأ» مرتين لإيقافه");
     }
 
     void onTool(int t, boolean longPress) {

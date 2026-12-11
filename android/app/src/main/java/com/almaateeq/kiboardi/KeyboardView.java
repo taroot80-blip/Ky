@@ -225,14 +225,14 @@ final class KeyboardView extends View {
         stripRect.set(0, y, W, y + stripH);
         // النقاط العمودية بعيدة عن حافة الهاتف المستديرة، وبجوارها زر الوجوه ثابتًا
         // منتصف النقاط فوق منتصف زر الفتحة (أول خانة من اليمين في صف الحركات) تمامًا
-        float dw = 34 * dp, ew = 42 * dp;
+        // الأزرار الثلاثة مضمومة متلاصقة ضيقة، ليتسع الشريط للاقتراحات وخيارات القائمة
+        float lw = 24 * dp, ew = 30 * dp, dw = 22 * dp;
         float fathaX = W - (W / Math.max(1, extraItems().length)) / 2f;
-        // يمينًا: النقاط الملونة لأنماط الترتيب (ويندوز، آيفون، أندرويد…)، ثم الوجه، ثم نقاط القائمة بعده
-        layRect.set(fathaX - dw / 2, y, fathaX + dw / 2, y + stripH);
-        // الوجه فوق منتصف حرف ح (التاسع في الصف الأول ذي العشرة مفاتيح)، دون أن يلامس النقاط
-        float hX = 2 * dp + 8.5f * (W - 4 * dp) / 10f;
-        hX = Math.min(hX, layRect.left - ew / 2f);
-        emojiRect.set(hX - ew / 2f, y, hX + ew / 2f, y + stripH);
+        // يمينًا: النقاط الملونة لأنماط الترتيب فوق منتصف الفتحة، بعيدة عن حافة الهاتف
+        float lr = Math.min(fathaX + lw / 2, W - 6 * dp);
+        layRect.set(lr - lw, y, lr, y + stripH);
+        // ثم الوجه ملاصقًا لها، ثم نقاط القائمة ملاصقة للوجه
+        emojiRect.set(layRect.left - ew, y, layRect.left, y + stripH);
         dotsRect.set(emojiRect.left - dw, y, emojiRect.left, y + stripH);
         float right = dotsRect.left, sw = right / 3f;
         // الاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره
@@ -702,10 +702,10 @@ final class KeyboardView extends View {
         boolean on = mode == MODE_EMOJI;
         if (on || pressedSugg == -3) {
             fill.setColor(Theme.a(th.accent, on ? 0x45 : 0x60));
-            c.drawRoundRect(emojiRect.left + 4 * dp, emojiRect.top + 2 * dp, emojiRect.right - 4 * dp, emojiRect.bottom - 2 * dp, 9 * dp, 9 * dp, fill);
+            c.drawRoundRect(emojiRect.left + 1 * dp, emojiRect.top + 2 * dp, emojiRect.right - 1 * dp, emojiRect.bottom - 2 * dp, 8 * dp, 8 * dp, fill);
         }
         text.setTypeface(Typeface.DEFAULT);
-        text.setTextSize(21 * dp); // بارتفاع النقاط الثلاث تقريبًا
+        text.setTextSize(19 * dp); // بارتفاع النقاط الثلاث تقريبًا
         text.setColor(Color.WHITE);
         c.drawText("😊", emojiRect.centerX(), baseline(emojiRect.centerY()), text);
     }
@@ -714,11 +714,11 @@ final class KeyboardView extends View {
     private void drawLayDots(Canvas c) {
         boolean on = menuOpen && layoutMenu;
         fill.setColor(Theme.a(th.accent, pressedSugg == -4 ? 0x66 : (on ? 0x45 : 0x22)));
-        c.drawRoundRect(layRect.left + 4 * dp, layRect.top + 2 * dp, layRect.right - 4 * dp, layRect.bottom - 2 * dp, 9 * dp, 9 * dp, fill);
+        c.drawRoundRect(layRect.left + 1 * dp, layRect.top + 2 * dp, layRect.right - 1 * dp, layRect.bottom - 2 * dp, 8 * dp, 8 * dp, fill);
         int[] col = {0xFFF2B632, 0xFFFFFFFF, 0xFF1F7A4D}, ring = {0xFF6B4A1E, 0x55000000, 0xFFC7E3D3};
-        float r = 3.4f * dp;
+        float r = 3.1f * dp;
         for (int i = 0; i < 3; i++) {
-            float cy = layRect.centerY() + (i - 1) * 8.5f * dp;
+            float cy = layRect.centerY() + (i - 1) * 8 * dp;
             fill.setColor(ring[i]);
             c.drawCircle(layRect.centerX(), cy, r + 1.3f * dp, fill);
             fill.setColor(col[i]);
@@ -729,7 +729,7 @@ final class KeyboardView extends View {
     /** نقاط عمودية بارزة تفتح القائمة. */
     private void drawDots(Canvas c) {
         fill.setColor(Theme.a(th.accent, pressedSugg == -2 ? 0x66 : (menuOpen ? 0x45 : 0x22)));
-        c.drawRoundRect(dotsRect.left + 4 * dp, dotsRect.top + 2 * dp, dotsRect.right - 4 * dp, dotsRect.bottom - 2 * dp, 9 * dp, 9 * dp, fill);
+        c.drawRoundRect(dotsRect.left + 1 * dp, dotsRect.top + 2 * dp, dotsRect.right - 1 * dp, dotsRect.bottom - 2 * dp, 8 * dp, 8 * dp, fill);
         fill.setColor(menuOpen ? th.accent : th.text);
         for (int i = -1; i <= 1; i++) c.drawCircle(dotsRect.centerX(), dotsRect.centerY() + i * 6.5f * dp, 2.5f * dp, fill);
     }

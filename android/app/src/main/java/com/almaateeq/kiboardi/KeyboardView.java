@@ -103,7 +103,7 @@ final class KeyboardView extends View {
     private List<List<Key>> rows = new ArrayList<>();
     private final RectF[] toolRects = new RectF[TOOLS];
     private final RectF[] tashRects = new RectF[10];
-    private final RectF dotsRect = new RectF(), emojiRect = new RectF();
+    private final RectF dotsRect = new RectF(), emojiRect = new RectF(), layRect = new RectF();
     private final RectF[] suggRects = new RectF[3];
     private final RectF stripRect = new RectF(), keysRect = new RectF();
     private int pressedTool = -1, pressedTash = -1, pressedSugg = -1;
@@ -227,12 +227,14 @@ final class KeyboardView extends View {
         // منتصف النقاط فوق منتصف زر الفتحة (أول خانة من اليمين في صف الحركات) تمامًا
         float dw = 34 * dp, ew = 42 * dp;
         float fathaX = W - (W / Math.max(1, extraItems().length)) / 2f;
-        dotsRect.set(fathaX - dw / 2, y, fathaX + dw / 2, y + stripH);
+        // يمينًا: النقاط الملونة لأنماط الترتيب (ويندوز، آيفون، أندرويد…)، ثم الوجه، ثم نقاط القائمة بعده
+        layRect.set(fathaX - dw / 2, y, fathaX + dw / 2, y + stripH);
         // الوجه فوق منتصف حرف ح (التاسع في الصف الأول ذي العشرة مفاتيح)، دون أن يلامس النقاط
         float hX = 2 * dp + 8.5f * (W - 4 * dp) / 10f;
-        hX = Math.min(hX, dotsRect.left - ew / 2f);
+        hX = Math.min(hX, layRect.left - ew / 2f);
         emojiRect.set(hX - ew / 2f, y, hX + ew / 2f, y + stripH);
-        float right = emojiRect.left, sw = right / 3f;
+        dotsRect.set(emojiRect.left - dw, y, emojiRect.left, y + stripH);
+        float right = dotsRect.left, sw = right / 3f;
         // الاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره
         suggRects[0].set(sw, y, 2 * sw, y + stripH);
         suggRects[1].set(2 * sw, y, right, y + stripH);
@@ -386,7 +388,7 @@ final class KeyboardView extends View {
 
     /** خانات القائمة تبدأ من اليمين بجوار النقاط الثلاث. */
     private RectF chip(int i, int n) {
-        float right = emojiRect.left, mw = right / n, x1 = right - (i + 1) * mw;
+        float right = dotsRect.left, mw = right / n, x1 = right - (i + 1) * mw;
         return new RectF(x1, stripRect.top, x1 + mw, stripRect.bottom);
     }
 
@@ -596,6 +598,7 @@ final class KeyboardView extends View {
         }
         drawEmojiButton(c);
         drawDots(c);
+        drawLayDots(c);
         if (svc.isSpeaking() && !menuOpen && (status == null || now - statusAt >= 1600)) {
             // زر «اقرأ» ظاهر أثناء القراءة: المس مرتين للإيقاف
             float ph = (float) (0.5 + 0.5 * Math.sin(now / 200.0));
@@ -705,6 +708,22 @@ final class KeyboardView extends View {
         text.setTextSize(21 * dp); // بارتفاع النقاط الثلاث تقريبًا
         text.setColor(Color.WHITE);
         c.drawText("😊", emojiRect.centerX(), baseline(emojiRect.centerY()), text);
+    }
+
+    /** ثلاث نقاط عمودية بألوان الواجهات (ذهبي على بني، أبيض، أخضر) تفتح أنماط ترتيب الحروف. */
+    private void drawLayDots(Canvas c) {
+        boolean on = menuOpen && layoutMenu;
+        fill.setColor(Theme.a(th.accent, pressedSugg == -4 ? 0x66 : (on ? 0x45 : 0x22)));
+        c.drawRoundRect(layRect.left + 4 * dp, layRect.top + 2 * dp, layRect.right - 4 * dp, layRect.bottom - 2 * dp, 9 * dp, 9 * dp, fill);
+        int[] col = {0xFFF2B632, 0xFFFFFFFF, 0xFF1F7A4D}, ring = {0xFF6B4A1E, 0x55000000, 0xFFC7E3D3};
+        float r = 3.4f * dp;
+        for (int i = 0; i < 3; i++) {
+            float cy = layRect.centerY() + (i - 1) * 8.5f * dp;
+            fill.setColor(ring[i]);
+            c.drawCircle(layRect.centerX(), cy, r + 1.3f * dp, fill);
+            fill.setColor(col[i]);
+            c.drawCircle(layRect.centerX(), cy, r, fill);
+        }
     }
 
     /** نقاط عمودية بارزة تفتح القائمة. */
@@ -1140,6 +1159,7 @@ final class KeyboardView extends View {
             if (listening) pressedSugg = -1;
             else if (emojiRect.contains(x, y)) pressedSugg = -3;
             else if (dotsRect.contains(x, y)) pressedSugg = -2;
+            else if (layRect.contains(x, y)) pressedSugg = -4;
             else if (menuOpen) { int m = chipAt(x, y); pressedSugg = m < 0 ? -1 : 10 + m; }
             else pressedSugg = indexIn(suggRects, x, y);
         } else if (showTashkeel() && y < tashRects[0].bottom) {
@@ -1461,6 +1481,11 @@ final class KeyboardView extends View {
                     if (pressedSugg == -3 && emojiRect.contains(x, y)) {
                         menuOpen = fontMenu = themeMenu = layoutMenu = false;
                         openMode(mode == MODE_EMOJI ? MODE_KEYS : MODE_EMOJI);
+                    } else if (pressedSugg == -4 && layRect.contains(x, y)) {
+                        // أنماط الترتيب: ويندوز، آيفون، أندرويد، أبجدي، وللإنجليزية QWERTY وغيرها
+                        boolean open = !(menuOpen && layoutMenu);
+                        menuOpen = layoutMenu = open;
+                        fontMenu = themeMenu = false;
                     } else if (pressedSugg == -2 && dotsRect.contains(x, y)) {
                         menuOpen = !menuOpen;
                         fontMenu = themeMenu = layoutMenu = false;

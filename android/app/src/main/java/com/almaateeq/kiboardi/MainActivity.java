@@ -123,6 +123,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // المفتاح أولًا: يستمع إلى لوحة الإعلانات ما دامت الشاشة ظاهرة
+        if (Flavor.ADS && bannerBox != null && Unlock.showAds(this)) Ads.live(this, bannerBox);
         refreshSteps();
         if (accBtn != null) accBtn.setText(accLabel());
         refreshFree();
@@ -132,6 +134,12 @@ public final class MainActivity extends Activity {
             tabSwitch.setChecked(on);
             if (on) FloatService.startIfEnabled(this);
         }
+    }
+
+    @Override
+    protected void onPause() {
+        Ads.stop();
+        super.onPause();
     }
 
     private Switch tabSwitch;

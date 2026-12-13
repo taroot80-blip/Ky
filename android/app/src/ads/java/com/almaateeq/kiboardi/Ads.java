@@ -88,5 +88,40 @@ final class Ads {
         v.loadAd(new AdRequest.Builder().build());
     }
 
+    // الاستماع المباشر: ما دامت شاشة الإعدادات ظاهرة يُقرأ المفتاح كل 3 ثوانٍ،
+    // فيُرفع البانر أو يعود خلال ثوانٍ من تبديله في اللوحة.
+    private static final long LIVE_MS = 3000;
+    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static Runnable live;
+    private static volatile boolean fetching;
+
+    static void live(Activity a, ViewGroup box) {
+        stop();
+        live = new Runnable() {
+            @Override public void run() {
+                if (live != this || a.isFinishing()) return;
+                if (!fetching) {
+                    fetching = true;
+                    refreshSwitch(a, () -> {
+                        fetching = false;
+                        if (live == null || !Unlock.showAds(a)) return;
+                        if (!remoteOn(a)) { box.removeAllViews(); box.setVisibility(android.view.View.GONE); }
+                        else if (box.getChildCount() == 0) {
+                            box.setVisibility(android.view.View.VISIBLE);
+                            if (started) banner(a, box); else startAds(a, () -> banner(a, box));
+                        }
+                    });
+                }
+                MAIN.postDelayed(this, LIVE_MS);
+            }
+        };
+        MAIN.post(live);
+    }
+
+    static void stop() {
+        if (live != null) MAIN.removeCallbacks(live);
+        live = null;
+    }
+
     private Ads() {}
 }

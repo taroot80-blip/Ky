@@ -124,7 +124,6 @@ public final class MainActivity extends Activity {
         if (i.getBooleanExtra(EXTRA_ASK_MIC, false)) askMic();
         if (i.getBooleanExtra(EXTRA_SWITCH, false)) { switchStage = 1; if (hasWindowFocus()) onWindowFocusChanged(true); }
         fromKb = i.getBooleanExtra(EXTRA_FROM_KB, false);
-        if (backBar != null) backBar.setVisibility(fromKb ? View.VISIBLE : View.GONE);
     }
 
     /** يرجع إلى التطبيق الذي كنت تكتب فيه، واللوحة تظهر من جديد. */
@@ -137,8 +136,7 @@ public final class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (fromKb) { backToTyping(); return; }
-        super.onBackPressed();
+        backToTyping();
     }
 
     @Override
@@ -222,6 +220,11 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("ليس الآن", (d, w) -> {
                     Prefs.of(this).edit().putBoolean(FloatService.PREF, false).apply();
                     if (tabSwitch != null) tabSwitch.setChecked(false);
+                })
+                .setNeutralButton("↩ الكيبورد", (d, w) -> {
+                    Prefs.of(this).edit().putBoolean(FloatService.PREF, false).apply();
+                    if (tabSwitch != null) tabSwitch.setChecked(false);
+                    backToTyping();
                 })
                 .setOnCancelListener(d -> {
                     Prefs.of(this).edit().putBoolean(FloatService.PREF, false).apply();
@@ -316,9 +319,9 @@ public final class MainActivity extends Activity {
         frame.setOrientation(LinearLayout.VERTICAL);
         frame.setBackground(bg);
         // زر ثابت أعلى الشاشة: يخرج من الإعدادات إلى الكتابة مباشرة
-        backBar = button("↩  رجوع إلى الكتابة", GOLD, INK);
+        // ظاهر دائمًا، أيًّا كان طريق فتح الإعدادات
+        backBar = button("↩  رجوع إلى الكيبورد", GOLD, INK);
         backBar.setOnClickListener(v -> backToTyping());
-        backBar.setVisibility(fromKb ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         int bm = (int) (12 * dp);
         blp.setMargins(bm, (int) (30 * dp), bm, (int) (4 * dp));
@@ -672,10 +675,39 @@ public final class MainActivity extends Activity {
     }
 
     private void addCard(View v) {
+        // كل مربع يحمل في زاويته سهم رجوع إلى الكيبورد، على حافته العليا فلا يغطي شيئًا من محتواه
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        android.widget.FrameLayout.LayoutParams clp = new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = (int) (14 * dp);
+        box.addView(v, clp);
+        box.addView(backArrow(), backArrowLp());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = (int) (10 * dp);
-        root.addView(v, lp);
-        enter(v);
+        lp.topMargin = (int) (2 * dp);
+        root.addView(box, lp);
+        enter(box);
+    }
+
+    /** سهم دائري صغير: يخرج من الإعدادات ويرجع إلى الكتابة والكيبورد ظاهر. */
+    private View backArrow() {
+        TextView a = text("↩", 17, bold, INK);
+        a.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(GOLD);
+        g.setStroke((int) (2 * dp), 0xFF1A120B);
+        a.setBackground(g);
+        a.setContentDescription("رجوع إلى الكيبورد");
+        a.setOnClickListener(x -> backToTyping());
+        a.setElevation(4 * dp);
+        return a;
+    }
+
+    private android.widget.FrameLayout.LayoutParams backArrowLp() {
+        int s = (int) (30 * dp);
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(s, s, Gravity.TOP | Gravity.LEFT);
+        lp.leftMargin = (int) (12 * dp);
+        return lp;
     }
 
     /** دخول متتابع: كل بطاقة تنبثق بعد سابقتها بقليل. */

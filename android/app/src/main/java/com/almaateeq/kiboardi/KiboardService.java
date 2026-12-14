@@ -753,6 +753,14 @@ public final class KiboardService extends InputMethodService {
     private List<ComponentName> services = new ArrayList<>();
     private int svcIdx, langIdx, freeFails;
     private boolean readySeen;
+    /** آخر نص جزئي ظهر؛ يُكتب إن انتهت الجولة بلا نتيجة نهائية (بعض الخدمات لا تعيدها بعد الإيقاف). */
+    private String lastPartial;
+
+    private void commitPartialIfAny() {
+        String p = lastPartial;
+        lastPartial = null;
+        if (p != null && !p.trim().isEmpty()) commitSpoken(p.trim());
+    }
     private static final String[][] LANGS = {{"ar-KW", "ar-SA", "ar"}, {"en-US", "en"}};
 
     private List<ComponentName> recognitionServices() {
@@ -807,8 +815,15 @@ public final class KiboardService extends InputMethodService {
             @Override public void onText(String text) {
                 commitSpoken(text); // حتى بعد الإيقاف: ما قيل قبل الضغط يُكتب
             }
+            @Override public void onNotice(String text) {
+                if (view != null) view.flash(text);
+            }
             @Override public void onFail(String reason) {
-                if (cloud != self[0]) return;
+                if (cloud != self[0]) {
+                    // بعد الإيقاف: لا نفتح المايك من جديد، لكن نخبره لماذا لم يُكتب ما قاله
+                    if (view != null) view.flash("auth".equals(reason) ? "رمز صوت Google غير صالح" : "لم يُكتب الكلام: تعذّر الاتصال (" + reason + ")");
+                    return;
+                }
                 cloud = null;
                 if (view != null) view.flash("mic".equals(reason) ? "المايك محجوز لتطبيق آخر، فجرّبتُ الصوت المجاني"
                         : "empty".equals(reason) ? "لم يرجع نص من صوت Google، فأكملتُ بالصوت المجاني"
@@ -829,6 +844,7 @@ public final class KiboardService extends InputMethodService {
         if (!micOn) return;
         destroyRecognizer();
         readySeen = false;
+        lastPartial = null;
         ComponentName comp = svcIdx < services.size() ? services.get(svcIdx) : null;
         try {
             recognizer = comp != null ? SpeechRecognizer.createSpeechRecognizer(this, comp)
@@ -844,6 +860,7 @@ public final class KiboardService extends InputMethodService {
             @Override public void onBufferReceived(byte[] b) {}
             @Override public void onEndOfSpeech() {}
             @Override public void onError(int error) {
+                commitPartialIfAny(); // ما ظهر جزئيًا قبل الخطأ أو الإيقاف لا يضيع
                 if (!micOn) { destroyRecognizer(); view.setListening(false, null); return; }
                 // اللغة غير مثبتة في الخدمة: نجرب صيغة أخرى للعربية، ثم خدمة أخرى
                 if (error == 12 || error == 13) {
@@ -884,7 +901,8 @@ public final class KiboardService extends InputMethodService {
             }
             @Override public void onResults(Bundle b) {
                 ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (r != null && !r.isEmpty()) commitSpoken(r.get(0));
+                if (r != null && !r.isEmpty() && !TextUtils.isEmpty(r.get(0))) { lastPartial = null; commitSpoken(r.get(0)); }
+                else commitPartialIfAny();
                 freeFails = 0;
                 destroyRecognizer();
                 if (micOn) { view.setListening(true, ""); h.postDelayed(relisten, 100); }
@@ -892,7 +910,7 @@ public final class KiboardService extends InputMethodService {
             }
             @Override public void onPartialResults(Bundle b) {
                 ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (r != null && !r.isEmpty()) view.setListening(true, r.get(0));
+                if (r != null && !r.isEmpty() && !TextUtils.isEmpty(r.get(0))) { lastPartial = r.get(0); view.setListening(true, r.get(0)); }
             }
             @Override public void onEvent(int t, Bundle b) {}
         });
@@ -928,7 +946,12 @@ public final class KiboardService extends InputMethodService {
         if (cloud != null) { cloud.stop(); cloud = null; }
         micOn = false;
         h.removeCallbacks(relisten);
-        if (recognizer != null) recognizer.stopListening();
+        if (recognizer != null) {
+            final SpeechRecognizer r = recognizer;
+            r.stopListening();
+            // بعض خدمات الكلام لا تعيد شيئًا بعد الإيقاف: نكتب ما ظهر جزئيًا ونغلقها
+            h.postDelayed(() -> { if (recognizer == r && !micOn) { commitPartialIfAny(); destroyRecognizer(); } }, 1500);
+        }
         if (view != null && view.listening) view.setListening(false, null);
     }
 

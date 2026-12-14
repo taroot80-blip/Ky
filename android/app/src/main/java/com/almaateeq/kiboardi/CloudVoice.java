@@ -26,6 +26,7 @@ final class CloudVoice {
         void onStatus(String text);   // ما يظهر في شريط المايك
         void onText(String text);     // جملة جاهزة للكتابة
         void onFail(String reason);   // تعذّر الصوت السحابي: نرجع إلى المجاني
+        void onNotice(String text);   // تنبيه قصير بعد الإيقاف
     }
 
     private static final String[] HOSTS = {
@@ -35,7 +36,7 @@ final class CloudVoice {
     private static final int RATE = 16000;
     private static final int FRAME = 320;                 // 20 ملّي ثانية
     private static final int SILENCE_END_MS = 900;        // سكتة تنهي الجملة
-    private static final int MAX_SEGMENT_MS = 25000;      // أطول جملة تُرسل دفعة واحدة
+    private static final int MAX_SEGMENT_MS = 9000;       // أطول قطعة تُرسل دفعة واحدة (كانت 25 ثانية فيتأخر النص أو لا يظهر)
     private static final int PREROLL_FRAMES = 15;         // 300 ملّي ثانية قبل بداية الكلام
 
     static boolean available() {
@@ -91,9 +92,8 @@ final class CloudVoice {
     private int emptyInRow;
 
     void stop() {
+        // الجملة التي يُقال آخرها لحظة الضغط تُرسل أيضًا: كان المرسِل يُغلق قبلها فتضيع
         running = false;
-        // الجمل التي أُرسلت تكمل كتابتها، ثم يتوقف المرسِل
-        sender.shutdown();
     }
 
     private void loop(AudioRecord rec) {
@@ -101,7 +101,7 @@ final class CloudVoice {
         byte[] bytes = new byte[FRAME * 2];
         java.util.ArrayDeque<byte[]> preroll = new java.util.ArrayDeque<>();
         ByteArrayOutputStream seg = null;
-        double noise = 200;
+        double noise = 150, peak = 0;
         int silentMs = 0, segMs = 0, voicedMs = 0, zeroMs = 0;
         try {
             while (running) {
@@ -114,8 +114,10 @@ final class CloudVoice {
                     bytes[2 * i + 1] = (byte) ((frame[i] >> 8) & 0xff);
                 }
                 double rms = Math.sqrt(sum / n);
-                // كان الحد عاليًا (450) فلا يُعدّ الكلام الهادئ كلامًا ولا يُرسل شيء
-                boolean voiced = rms > Math.max(180, noise * 2.5);
+                // ضجيج الغرفة يُتعلّم دائمًا: ينزل سريعًا مع الهدوء ويصعد ببطء، حتى أثناء الكلام،
+                // فلا يبقى كل شيء «كلامًا» حين يرفع الهاتف حساسية المايك، ولا تنتهي الجملة أبدًا
+                if (rms < noise) noise = noise * 0.7 + rms * 0.3; else noise += (rms - noise) * 0.003;
+                boolean voiced = rms > Math.max(150, noise * 2.2);
                 // المايك يعطي صمتًا تامًا: تطبيق آخر يحجزه، فلا فائدة من الانتظار
                 if (rms < 1) { zeroMs += 20; if (zeroMs >= 3000) { failNow("mic"); break; } } else zeroMs = 0;
                 int lv = rms < 60 ? 0 : (int) Math.min(5, Math.log(rms / 60) / Math.log(2.2) + 1);
@@ -125,29 +127,33 @@ final class CloudVoice {
                 byte[] copy = java.util.Arrays.copyOf(bytes, n * 2);
 
                 if (seg == null) {
-                    if (!voiced) noise = noise * 0.95 + rms * 0.05; // نتعلم ضجيج الغرفة
                     preroll.addLast(copy);
                     if (preroll.size() > PREROLL_FRAMES) preroll.removeFirst();
                     if (voiced) {
                         seg = new ByteArrayOutputStream(RATE * 2 * 6);
                         for (byte[] p : preroll) seg.write(p, 0, p.length);
                         preroll.clear();
-                        silentMs = 0; segMs = 0; voicedMs = 0;
+                        silentMs = 0; segMs = 0; voicedMs = 0; peak = rms;
                     }
                     continue;
                 }
                 seg.write(copy, 0, copy.length);
                 segMs += 20;
-                if (voiced) { silentMs = 0; voicedMs += 20; } else silentMs += 20;
+                if (rms > peak) peak = rms;
+                // السكتة نسبةً إلى علوّ الكلام نفسه أيضًا، لا إلى حدّ ثابت فقط
+                boolean speaking = voiced && rms > peak * 0.12;
+                if (speaking) { silentMs = 0; voicedMs += 20; } else silentMs += 20;
                 if (silentMs >= SILENCE_END_MS || segMs >= MAX_SEGMENT_MS) {
                     if (voicedMs >= 200) send(seg.toByteArray()); // نتجاهل النقرات والأصوات العابرة
                     seg = null;
                 }
             }
-            if (seg != null && voicedMs >= 200) send(seg.toByteArray());
+            if (seg != null && voicedMs >= 120) send(seg.toByteArray());
         } finally {
             try { rec.stop(); } catch (Exception ignored) {}
             rec.release();
+            // المرسِل يُغلق بعد آخر جملة، وما أُرسل يكمل كتابته
+            sender.shutdown();
         }
     }
 
@@ -179,7 +185,9 @@ final class CloudVoice {
                         return;
                     }
                     if (t != null && !t.isEmpty()) { emptyInRow = 0; listener.onText(t); }
-                    else if (++emptyInRow >= 2) {
+                    else if (!running) {
+                        listener.onNotice("لم يُفهم الكلام، أعد الجملة بصوت أوضح");
+                    } else if (++emptyInRow >= 2) {
                         // جملتان لم يرجع لهما نص: نكمل بالصوت المجاني بدل الوميض بلا كتابة
                         failed = true;
                         running = false;

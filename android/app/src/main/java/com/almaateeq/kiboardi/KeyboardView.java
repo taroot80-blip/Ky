@@ -1595,7 +1595,9 @@ final class KeyboardView extends View {
                 if (!rowS.isEmpty()) for (String tok : rowS.split("\u0001")) {
                     int c = tok.lastIndexOf('\u0004');
                     if (c < 0) return false;
-                    Key k = byId.get(tok.substring(0, c));
+                    String id = tok.substring(0, c);
+                    if ("@.com".equals(id) && !byId.containsKey(id)) continue; // زر ‎@.com‎ القديم صار مدموجًا في زر الأشكال
+                    Key k = byId.get(id);
                     if (k == null || !used.add(k)) return false;
                     widths.add(new float[]{Float.parseFloat(tok.substring(c + 1))});
                     n.add(k);
@@ -1613,7 +1615,7 @@ final class KeyboardView extends View {
             for (Key k : rows.get(i)) {
                 float base = k.w, w = widths.get(wi++)[0];
                 // زر ‎@.com‎ صار عرضه زرًا ونصفًا؛ الترتيب المحفوظ قبل ذلك يحمل عرضه القديم
-                k.w = ("@.com".equals(k.label) && base > w && w == 1f) ? base : w;
+                k.w = ("@.com".equals(k.label) && base > w && w <= 1.5f) ? base : w;
             }
         }
         return true;
@@ -1695,7 +1697,7 @@ final class KeyboardView extends View {
         }
         // زر اللغة وزر الوجوه بلا ضغط مطوّل، فلا تُفتح الإعدادات خطأً؛ للإعدادات زر الترس
         boolean hasLong = ((k.alts != null && k.alts.length > 0) && !(k.split && p.downY > k.r.centerY()))
-                || k.code == Layouts.SPACE || k.code == CLIP;
+                || k.code == Layouts.SPACE || k.code == CLIP || k.code == Layouts.SHAPES;
         if (hasLong) {
             p.longRun = () -> longPress(p);
             h.postDelayed(p.longRun, k.code == Layouts.SPACE ? 550 : 330);
@@ -1713,6 +1715,10 @@ final class KeyboardView extends View {
         if (k.code == Layouts.SPACE) { svc.onLongSpace(); release(p); return; }
         if (k.code == Layouts.LANG || k.code == Layouts.EMOJI) { svc.onTool(T_SETTINGS, false); release(p); return; }
         if (k.code == CLIP) { svc.onClipDelete(k.arg); release(p); return; }
+        if (k.code == Layouts.SHAPES) { // الضغط المطوّل على زر الأشكال يكتب ‎@.com‎
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            return; // يُكتب عند رفع الإصبع، إلا إن صار الضغط نقلًا للزر (3 ثوانٍ)
+        }
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         p.alts = k.alts;
         float cw = Math.max(k.r.width(), 40 * dp), ch = Math.min(rowH - 6 * dp, 50 * dp);
@@ -1896,6 +1902,8 @@ final class KeyboardView extends View {
                         menuOpen = layoutMenu = true;
                         fontMenu = themeMenu = false;
                     } else svc.onText(shift > 0 && !arabic ? s.toUpperCase() : s);
+                } else if (p.longFired && !p.moved && p.key.code == Layouts.SHAPES && moveSrc != p.key) {
+                    svc.onText("@.com");
                 } else if (!p.longFired && !p.moved && p.key.code != Layouts.DEL) {
                     if (p.key.split && p.downY > p.key.r.centerY()) svc.hideKeyboard();
                     else fire(p.key);

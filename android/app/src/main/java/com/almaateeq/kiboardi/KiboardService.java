@@ -234,6 +234,11 @@ public final class KiboardService extends InputMethodService {
         }
         if (text == null) return;
         onText(text);
+        // زر ‎@.com‎ في صفحة الأشكال يكتب ثم يعيد لوحة الحروف (العربية أو الإنجليزية)
+        if ("@.com".equals(text) && view.symbols && view.shapes) {
+            view.symbols = false; view.shapes = false; view.moreSymbols = false; view.rebuild();
+            refreshSuggestions();
+        }
     }
 
     /** كتابة حرف أو رمز أو علامة تشكيل. */

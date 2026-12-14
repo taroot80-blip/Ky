@@ -32,9 +32,10 @@ import java.util.List;
 /** لوحة المفاتيح كلها مرسومة في عنصر واحد: الأدوات، والاقتراحات، والتشكيل، والمفاتيح. */
 @SuppressLint("ViewConstructor")
 final class KeyboardView extends View {
-    static final int MODE_KEYS = 0, MODE_EMOJI = 1, MODE_CLIPS = 2;
+    static final int MODE_KEYS = 0, MODE_EMOJI = 1, MODE_CLIPS = 2, MODE_HAND = 3;
+    // الخانة 6 كانت زر الحافظة، وصارت الكتابة اليدوية (والحافظة بالضغط المطوّل على زر اللصق)
     static final int T_MIC = 0, T_UNDO = 1, T_REDO = 2, T_COPY = 3, T_PASTE = 4, T_SELECT = 5,
-            T_CLIPS = 6, T_TASHKEEL = 7, T_SETTINGS = 8, T_FOLD = 9, TOOLS = 10;
+            T_HAND = 6, T_TASHKEEL = 7, T_SETTINGS = 8, T_FOLD = 9, TOOLS = 10;
     static final int CLIP = -14;
 
     // الألوان: البصمة الداكنة الدافئة مع الذهبي
@@ -74,10 +75,12 @@ final class KeyboardView extends View {
     // الحالة
     int mode = MODE_KEYS;
     boolean arabic = true, symbols, moreSymbols, tall, listening, numericOnly, folded, menuOpen;
-    /** الصف فوق الحروف: 0 بلا، 1 الحركات، 2 الهمزات، 3 الأرقام */
+    /** الصف فوق الحروف: 0 بلا، 1 الحركات، 2 الهمزات. وصف الأرقام ثابت تحته دائمًا. */
     int extra = 1;
-    static final String[] MENU = {"الحركات", "الهمزات", "الأرقام", "بلا شريط", "خ", "ألوان", "اقرأ"};
-    static final int[] MENU_EXTRA = {1, 2, 3, 0, -1, -2, -3}; // -1 الخط، -2 الألوان، -3 قراءة النص بالصوت
+    /** صف الأرقام الثابت: عربية ١٢٣ أو إنجليزية 123، ويقلبها الضغط المطوّل على أي رقم. */
+    boolean digitsArabic = true;
+    static final String[] MENU = {"الحركات", "الهمزات", "بلا شريط", "خ", "ألوان", "اقرأ"};
+    static final int[] MENU_EXTRA = {1, 2, 0, -1, -2, -3}; // -1 الخط، -2 الألوان، -3 قراءة النص بالصوت
     boolean themeMenu, layoutMenu;
     String layoutAr = "iphone", layoutEn = "qwerty";
     /** ترتيب أزرار الشريط العلوي: الخانة i تعرض الأداة toolOrder[i]. */
@@ -103,11 +106,20 @@ final class KeyboardView extends View {
     private List<List<Key>> rows = new ArrayList<>();
     private final RectF[] toolRects = new RectF[TOOLS];
     private final RectF[] tashRects = new RectF[10];
+    private final RectF[] digRects = new RectF[10];
+    private int pressedDig = -1;
+    // سبورة الكتابة اليدوية: كل خط نقاطه (x، y، الزمن)
+    private final RectF boardRect = new RectF();
+    final List<List<float[]>> strokes = new ArrayList<>();
+    private List<float[]> curStroke;
+    private int boardPtr = -1;
+    private final Runnable handRun = this::recognizeNow;
+    static final long HAND_PAUSE = 750;
     private final RectF dotsRect = new RectF(), emojiRect = new RectF(), layRect = new RectF();
     private final RectF[] suggRects = new RectF[3];
     private final RectF stripRect = new RectF(), keysRect = new RectF();
     private int pressedTool = -1, pressedTash = -1, pressedSugg = -1;
-    private float toolbarH, stripH, tashH, rowH, pad, bottomInset;
+    private float toolbarH, stripH, tashH, digH, rowH, pad, bottomInset;
     private Bitmap bg;
     private float introT = 1f, panelT = 1f;
     private long lastShiftTap;
@@ -139,6 +151,7 @@ final class KeyboardView extends View {
         medium = load("tajawal-500", Typeface.DEFAULT);
         for (int i = 0; i < TOOLS; i++) toolRects[i] = new RectF();
         for (int i = 0; i < tashRects.length; i++) tashRects[i] = new RectF();
+        for (int i = 0; i < digRects.length; i++) digRects[i] = new RectF();
         for (int i = 0; i < 3; i++) suggRects[i] = new RectF();
         stroke.setStyle(Paint.Style.STROKE);
         icon.setStyle(Paint.Style.STROKE);
@@ -154,6 +167,7 @@ final class KeyboardView extends View {
     void rebuild() {
         if (mode == MODE_EMOJI) rows = emojiRows();
         else if (mode == MODE_CLIPS) rows = clipRows();
+        else if (mode == MODE_HAND) rows = handRows();
         else if (symbols || numericOnly) rows = Layouts.symbols(moreSymbols, arabic);
         else {
             android.content.SharedPreferences sp = Prefs.of(getContext());
@@ -170,13 +184,19 @@ final class KeyboardView extends View {
     }
 
     private boolean showTashkeel() {
-        return extra > 0 && mode == MODE_KEYS && !symbols && !numericOnly && (arabic || extra == 3);
+        return (extra == 1 || extra == 2) && mode == MODE_KEYS && !symbols && !numericOnly && arabic;
     }
+
+    /** صف الأرقام ثابت فوق الحروف في العربية والإنجليزية. */
+    private boolean showDigits() {
+        return mode == MODE_KEYS && !symbols && !numericOnly;
+    }
+
+    String[] digitItems() { return digitsArabic ? Layouts.DIGITS_AR : Layouts.DIGITS_EN; }
 
     /** محتوى الصف فوق الحروف حسب اختيار النقاط الثلاث. */
     private String[] extraItems() {
         if (extra == 2) return Layouts.HAMZA;
-        if (extra == 3) return arabic ? Layouts.DIGITS_AR : Layouts.DIGITS_EN;
         return Layouts.TASHKEEL;
     }
 
@@ -184,10 +204,11 @@ final class KeyboardView extends View {
         toolbarH = 44 * dp;
         stripH = 30 * dp;
         tashH = 36 * dp;
+        digH = 34 * dp;
         rowH = (tall ? 60 : 53) * dp * scale;
         pad = 6 * dp;
         if (folded) return toolbarH + bottomInset;
-        return toolbarH + stripH + (showTashkeel() ? tashH : 0) + 4 * rowH + pad + bottomInset;
+        return toolbarH + stripH + (showTashkeel() ? tashH : 0) + (showDigits() ? digH : 0) + 4 * rowH + pad + bottomInset;
     }
 
     @Override
@@ -214,8 +235,12 @@ final class KeyboardView extends View {
         layoutAll();
     }
 
+    /** المسافة من الحافة اليسرى: 2dp كما كانت، و3.5dp إزاحة إلى الداخل. */
+    private float IN_L = 0;
+
     private void layoutAll() {
         float W = getWidth();
+        IN_L = 5.5f * dp;
         if (W <= 0) return;
         totalHeight();
         float y = 0;
@@ -227,7 +252,7 @@ final class KeyboardView extends View {
         // منتصف النقاط فوق منتصف زر الفتحة (أول خانة من اليمين في صف الحركات) تمامًا
         // الأزرار الثلاثة مضمومة متلاصقة ضيقة، ليتسع الشريط للاقتراحات وخيارات القائمة
         float lw = 24 * dp, ew = 30 * dp, dw = 22 * dp;
-        float fathaX = W - (W / Math.max(1, extraItems().length)) / 2f;
+        float fathaX = W - ((W - IN_L) / Math.max(1, extraItems().length)) / 2f;
         // يمينًا: النقاط الملونة لأنماط الترتيب فوق منتصف الفتحة، بعيدة عن حافة الهاتف
         float lr = Math.min(fathaX + lw / 2, W - 6 * dp);
         layRect.set(lr - lw, y, lr, y + stripH);
@@ -242,7 +267,7 @@ final class KeyboardView extends View {
         y += stripH;
         if (showTashkeel()) {
             int n = extraItems().length;
-            float cw = W / n;
+            float cw = (W - IN_L) / n;
             for (int i = 0; i < n; i++) {
                 // من اليمين إلى اليسار كترتيب الحركات المعتاد
                 float x1 = W - (i + 1) * cw;
@@ -250,14 +275,27 @@ final class KeyboardView extends View {
             }
             y += tashH;
         }
+        if (showDigits()) {
+            // صف الأرقام الثابت، من اليمين كما كان صف الأرقام في القائمة
+            float cw = (W - IN_L - 2 * dp) / 10f;
+            for (int i = 0; i < 10; i++) {
+                float x1 = W - 2 * dp - (i + 1) * cw;
+                digRects[i].set(x1, y, x1 + cw, y + digH);
+            }
+            y += digH;
+        }
         keysRect.set(0, y, W, y + rows.size() * rowH + pad);
+        // السبورة تملأ مكان صفوف الحروف الثلاثة في وسط اللوحة
+        boardRect.set(IN_L + 4 * dp, y + pad * 0.5f + 3 * dp, W - 6 * dp, y + pad * 0.5f + 3 * rowH - 2 * dp);
         float maxU = 0;
         for (List<Key> r : rows) {
             float u = 0;
             for (Key k : r) u += k.w;
             maxU = Math.max(maxU, u);
         }
-        float unit = (W - 4 * dp) / Math.max(1, maxU);
+        // الأزرار اليسرى تنزاح إلى الداخل قليلًا (نحو نصف ملّي) عن حافة الهاتف
+        float avail = W - IN_L - 2 * dp;
+        float unit = avail / Math.max(1, maxU);
         float gx = 1.5f * dp, gy = 4.5f * dp; // فراغ أضيق بين المفاتيح فتعرض
         float ry = y + pad * 0.5f;
         // صفوف الحروف العربية تملأ عرض الشاشة كله، وبقية الصفوف كما هي
@@ -267,8 +305,8 @@ final class KeyboardView extends View {
             float u = 0;
             for (Key k : r) u += k.w;
             boolean letterRow = fill && ri++ < rows.size() - 1;
-            float rowUnit = letterRow ? (W - 4 * dp) / u : unit;
-            float x = letterRow ? 2 * dp : 2 * dp + (maxU - u) * unit / 2f;
+            float rowUnit = letterRow ? avail / u : unit;
+            float x = letterRow ? IN_L : IN_L + (maxU - u) * unit / 2f;
             for (Key k : r) {
                 k.r.set(x + gx, ry + gy, x + k.w * rowUnit - gx, ry + rowH - gy);
                 x += k.w * rowUnit;
@@ -293,6 +331,7 @@ final class KeyboardView extends View {
             out.add(row);
         }
         List<Key> nav = new ArrayList<>();
+        nav.add(Layouts.f("", Layouts.SWITCH, 1f));
         nav.add(Layouts.f(arabic ? "أبج" : "ABC", Layouts.ABC, 1.5f));
         for (int i = 0; i < Layouts.EMOJI_CATS.length; i++) {
             Key c = Layouts.f(Layouts.EMOJI_CATS[i], Layouts.CAT, 1f);
@@ -324,6 +363,7 @@ final class KeyboardView extends View {
             out.add(row);
         }
         List<Key> nav = new ArrayList<>();
+        nav.add(Layouts.f("", Layouts.SWITCH, 1f));
         nav.add(Layouts.f(arabic ? "أبج" : "ABC", Layouts.ABC, 1.5f));
         nav.add(Layouts.f("‹", Layouts.PREV, 1f));
         nav.add(Layouts.f((clipPage + 1) + " / " + pages, 1, 1.5f));
@@ -332,6 +372,45 @@ final class KeyboardView extends View {
         nav.add(Layouts.f("", Layouts.DEL, 1.5f));
         out.add(nav);
         return out;
+    }
+
+    /** لوحة الكتابة اليدوية: السبورة مكان الحروف، وتحتها صف المسافة والحذف والإدخال. */
+    private List<List<Key>> handRows() {
+        List<List<Key>> out = new ArrayList<>();
+        for (int r = 0; r < 3; r++) {
+            List<Key> row = new ArrayList<>();
+            row.add(new Key("", null, 1, 1f)); // خانة فارغة: السبورة مرسومة فوقها
+            out.add(row);
+        }
+        List<Key> nav = new ArrayList<>();
+        nav.add(Layouts.f("", Layouts.SWITCH, 1.25f));
+        nav.add(Layouts.f(arabic ? "أبج" : "ABC", Layouts.ABC, 1.25f));
+        nav.add(Layouts.f("", Layouts.LANG, 1.25f));
+        nav.add(Layouts.f(arabic ? "العربية" : "English", Layouts.SPACE, 3f));
+        nav.add(Layouts.f("", Layouts.DEL, 1.25f));
+        nav.add(Layouts.f("", Layouts.ENTER, 2f));
+        out.add(nav);
+        return out;
+    }
+
+    // ———————————————————— الكتابة اليدوية ————————————————————
+
+    boolean hasInk() { return !strokes.isEmpty() || curStroke != null; }
+
+    void clearInk() {
+        h.removeCallbacks(handRun);
+        strokes.clear();
+        curStroke = null;
+        boardPtr = -1;
+        invalidate();
+    }
+
+    private void recognizeNow() {
+        if (strokes.isEmpty() || curStroke != null) return;
+        List<List<float[]>> copy = new ArrayList<>(strokes);
+        strokes.clear();
+        invalidate();
+        svc.recognizeInk(copy, boardRect.width(), boardRect.height());
     }
 
     void openMode(int m) {
@@ -474,6 +553,7 @@ final class KeyboardView extends View {
         drawStrip(c, now);
         if (listening) animating = true;
         if (showTashkeel()) drawTashkeel(c);
+        if (showDigits()) drawDigits(c);
 
         float scale = 0.95f + 0.05f * panelT;
         int save = c.save();
@@ -497,6 +577,7 @@ final class KeyboardView extends View {
             animating |= drawKey(c, k, now);
             c.restoreToCount(sv);
         }
+        if (mode == MODE_HAND) drawBoard(c);
         if (mode == MODE_CLIPS && svc.clips().all().isEmpty()) {
             text.setTypeface(medium);
             text.setTextSize(16 * dp);
@@ -544,7 +625,7 @@ final class KeyboardView extends View {
             if (tm < 1f) { off = toolFromDx[i] * (1f - easeOut.getInterpolation(tm)); anim = true; }
             RectF r = new RectF(r0.left + off, r0.top, r0.right + off, r0.bottom);
             boolean active = (i == T_TASHKEEL && extra == 1 && arabic) || (i == T_MIC && listening)
-                    || (i == T_CLIPS && mode == MODE_CLIPS);
+                    || (i == T_HAND && mode == MODE_HAND) || (i == T_PASTE && mode == MODE_CLIPS);
             if (i == moveTool) {
                 // الزر المختار للنقل: حلقة نابضة ولون خافت
                 float ph = (float) (0.5 + 0.5 * Math.sin(now / 160.0));
@@ -622,6 +703,14 @@ final class KeyboardView extends View {
             text.setTextSize(15 * dp);
             text.setColor(th.accent);
             c.drawText(status, getWidth() / 2f, baseline(y), text);
+            return;
+        }
+        if (mode == MODE_HAND && suggestions.isEmpty()) {
+            text.setTypeface(medium);
+            text.setTextSize(14 * dp);
+            text.setColor(th.textDim);
+            c.drawText(arabic ? "اكتب بإصبعك على السبورة، وتتحول كتابتك إلى نص" : "Write with your finger on the board",
+                    getWidth() / 2f, baseline(y), text);
             return;
         }
         if (mode == MODE_EMOJI || mode == MODE_CLIPS) {
@@ -756,9 +845,88 @@ final class KeyboardView extends View {
         }
     }
 
+    /** صف الأرقام الثابت: ضغطة تكتب الرقم، وضغطة مطوّلة تقلب الأرقام بين العربية والإنجليزية. */
+    private void drawDigits(Canvas c) {
+        String[] items = digitItems();
+        for (int i = 0; i < items.length; i++) {
+            RectF r = digRects[i];
+            RectF k = new RectF(r.left + 1.5f * dp, r.top + 3 * dp, r.right - 1.5f * dp, r.bottom - 3 * dp);
+            fill.setColor(i == pressedDig ? Theme.a(th.accent, 0x66) : Theme.a(th.func, 0xC0));
+            c.drawRoundRect(k, 8 * dp, 8 * dp, fill);
+            stroke.setColor(Theme.a(th.border, 0x70));
+            stroke.setStrokeWidth(dp);
+            c.drawRoundRect(k, 8 * dp, 8 * dp, stroke);
+            text.setTypeface(bold);
+            text.setTextSize(17 * dp * ts());
+            text.setColor(th.text);
+            c.drawText(items[i], k.centerX(), baseline(k.centerY()), text);
+        }
+    }
+
+    /** سبورة الكتابة اليدوية في وسط اللوحة. */
+    private void drawBoard(Canvas c) {
+        RectF b = boardRect;
+        fill.setColor(Theme.a(th.dark ? 0xFF000000 : 0xFFFFFFFF, th.dark ? 0x55 : 0x99));
+        c.drawRoundRect(b, 14 * dp, 14 * dp, fill);
+        stroke.setStrokeWidth(1.5f * dp);
+        stroke.setColor(Theme.a(th.accent, 0xB0));
+        c.drawRoundRect(b, 14 * dp, 14 * dp, stroke);
+        // خط أساس خافت يساعد على الكتابة المستقيمة
+        fill.setColor(Theme.a(th.accent, 0x30));
+        float base = b.top + b.height() * 0.68f;
+        c.drawRect(b.left + 16 * dp, base, b.right - 16 * dp, base + dp, fill);
+        if (!hasInk()) {
+            text.setTypeface(medium);
+            text.setTextSize(15 * dp);
+            text.setColor(Theme.a(th.text, 0x70));
+            c.drawText(arabic ? "✍ اكتب هنا كلمة كلمة" : "✍ Write a word here", b.centerX(), baseline(b.centerY() - 10 * dp), text);
+        }
+        Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ink.setStyle(Paint.Style.STROKE);
+        ink.setStrokeCap(Paint.Cap.ROUND);
+        ink.setStrokeJoin(Paint.Join.ROUND);
+        ink.setStrokeWidth(4.2f * dp);
+        ink.setColor(th.dark ? 0xFFF2B632 : th.accent);
+        c.save();
+        c.clipRect(b);
+        for (List<float[]> st : strokes) drawStroke(c, st, ink);
+        if (curStroke != null) drawStroke(c, curStroke, ink);
+        c.restore();
+    }
+
+    private void drawStroke(Canvas c, List<float[]> st, Paint ink) {
+        if (st.isEmpty()) return;
+        Path p = new Path();
+        float[] f = st.get(0);
+        p.moveTo(boardRect.left + f[0], boardRect.top + f[1]);
+        if (st.size() == 1) p.lineTo(boardRect.left + f[0] + 0.5f, boardRect.top + f[1]);
+        for (int i = 1; i < st.size(); i++) {
+            float[] q = st.get(i);
+            p.lineTo(boardRect.left + q[0], boardRect.top + q[1]);
+        }
+        c.drawPath(p, ink);
+    }
+
+    /** الخانة الفارغة: إطار متقطع خافت، ينبض حين يُختار حرف للنقل فيُعرف أنها مكان متاح. */
+    private void drawHost(Canvas c, Key k, long now) {
+        RectF r = k.r;
+        boolean active = moveSrc != null;
+        float ph = active ? (float) (0.5 + 0.5 * Math.sin(now / 160.0)) : 0f;
+        stroke.setStrokeWidth((active ? 1.6f : 1.1f) * dp);
+        stroke.setColor(Theme.a(active ? th.accent : th.border, active ? (int) (110 + 120 * ph) : 0x55));
+        stroke.setPathEffect(new DashPathEffect(new float[]{5 * dp, 4 * dp}, 0));
+        c.drawRoundRect(r.left + dp, r.top + dp, r.right - dp, r.bottom - dp, 9 * dp, 9 * dp, stroke);
+        stroke.setPathEffect(null);
+        if (k.down || k == tapKey) {
+            fill.setColor(Theme.a(th.accent, 0x40));
+            c.drawRoundRect(r, 9 * dp, 9 * dp, fill);
+        }
+    }
+
     /** يرسم المفتاح، ويعيد true إن كان وهجه ما زال يتلاشى. */
     private boolean drawKey(Canvas c, Key k, long now) {
         if (k.code == 1 && k.text == null && k.label.isEmpty()) return false; // خانة فارغة
+        if (k.code == Layouts.HOST) { drawHost(c, k, now); return moveSrc != null; }
         boolean emojiCell = mode == MODE_EMOJI && k.code == 0;
         float glow = k.down ? 1f : Math.max(0f, 1f - (now - k.releasedAt) / 160f);
         float rad = 9 * dp;
@@ -980,8 +1148,19 @@ final class KeyboardView extends View {
                 icon.setColor(col);
                 c.drawRoundRect(9, 9, 20, 20, 2.5f, 2.5f, icon);
                 break;
+            case T_HAND:
+                // قلم يكتب خطًا متموجًا: الكتابة اليدوية
+                p.moveTo(3, 19.5f);
+                p.cubicTo(5.5f, 15, 7.5f, 22, 10, 18.5f);
+                c.drawPath(p, icon);
+                Path pen = new Path();
+                pen.moveTo(13, 16); pen.lineTo(20.5f, 8.5f); pen.lineTo(17.5f, 5.5f); pen.lineTo(10, 13); pen.close();
+                c.drawPath(pen, icon);
+                c.drawLine(10, 13, 9.2f, 16.8f, icon);
+                c.drawLine(9.2f, 16.8f, 13, 16, icon);
+                c.drawLine(16, 7, 19, 10, icon);
+                break;
             case T_PASTE:
-            case T_CLIPS:
                 c.drawRoundRect(5, 5, 19, 21.5f, 2.5f, 2.5f, icon);
                 icon.setStyle(Paint.Style.FILL);
                 icon.setColor(blend(th.bar1, th.bar2));
@@ -989,15 +1168,9 @@ final class KeyboardView extends View {
                 icon.setStyle(Paint.Style.STROKE);
                 icon.setColor(col);
                 c.drawRoundRect(8.5f, 2.5f, 15.5f, 7, 1.5f, 1.5f, icon);
-                if (t == T_PASTE) {
-                    c.drawLine(12, 10.5f, 12, 18, icon);
-                    c.drawLine(9, 15, 12, 18, icon);
-                    c.drawLine(15, 15, 12, 18, icon);
-                } else {
-                    c.drawLine(8.5f, 11.5f, 15.5f, 11.5f, icon);
-                    c.drawLine(8.5f, 15, 15.5f, 15, icon);
-                    c.drawLine(8.5f, 18.5f, 13, 18.5f, icon);
-                }
+                c.drawLine(12, 10.5f, 12, 18, icon);
+                c.drawLine(9, 15, 12, 18, icon);
+                c.drawLine(15, 15, 12, 18, icon);
                 break;
             case T_SELECT:
                 icon.setPathEffect(new DashPathEffect(new float[]{2.5f, 2.2f}, 0));
@@ -1150,8 +1323,10 @@ final class KeyboardView extends View {
                 p.moveRun = () -> startToolMove(p);
                 h.postDelayed(p.moveRun, MOVE_HOLD);
             }
-            if (pressedTool == T_COPY) {
-                p.longRun = () -> { p.longFired = true; svc.onTool(T_COPY, true); pressedTool = -1; invalidate(); };
+            if (pressedTool == T_COPY || pressedTool == T_PASTE) {
+                // النسخ مطوّلًا يقص، واللصق مطوّلًا يفتح سجل الحافظة
+                final int t = pressedTool;
+                p.longRun = () -> { p.longFired = true; svc.onTool(t, true); pressedTool = -1; invalidate(); };
                 h.postDelayed(p.longRun, 450);
             }
         } else if (y < stripRect.bottom) {
@@ -1166,6 +1341,22 @@ final class KeyboardView extends View {
             p.region = 3;
             pressedTash = indexIn(tashRects, x, y);
             svc.feedback(this);
+        } else if (showDigits() && y < digRects[0].bottom) {
+            p.region = 4;
+            pressedDig = indexIn(digRects, x, y);
+            svc.feedback(this);
+            if (pressedDig >= 0) {
+                p.longRun = () -> { p.longFired = true; pressedDig = -1; svc.flipDigits(); };
+                h.postDelayed(p.longRun, 450);
+            }
+        } else if (mode == MODE_HAND && boardRect.contains(x, y)) {
+            p.region = 5;
+            if (boardPtr < 0) {
+                boardPtr = id;
+                h.removeCallbacks(handRun);
+                curStroke = new ArrayList<>();
+                curStroke.add(new float[]{x - boardRect.left, y - boardRect.top, SystemClock.uptimeMillis()});
+            }
         } else {
             p.region = 0;
             if (moveSrc != null) {
@@ -1182,10 +1373,13 @@ final class KeyboardView extends View {
 
     private int slotTool(int slot) { return slot >= 0 && slot < TOOLS ? toolOrder[slot] : -1; }
 
-    private boolean movable(Key k) {
-        return k != null && mode == MODE_KEYS && !symbols && !numericOnly && k.isLetter() && !k.split
-                && !Layouts.LAYOUT_KEY.equals(k.text) && rowOf(k) >= 0 && rowOf(k) < 3;
+    /** خانة نقل: الحروف والخانة الفارغة (مكان النقطة). */
+    private boolean target(Key k) {
+        return k != null && k.slot && mode == MODE_KEYS && !symbols && !numericOnly && rowOf(k) >= 0;
     }
+
+    /** ما يُختار للنقل: الحروف فقط، أما الخانة الفارغة فتستضيف ولا تُنقل. */
+    private boolean movable(Key k) { return target(k) && k.code != Layouts.HOST; }
 
     private int rowOf(Key k) {
         for (int i = 0; i < rows.size(); i++) if (rows.get(i).contains(k)) return i;
@@ -1227,15 +1421,18 @@ final class KeyboardView extends View {
 
     private void moveTap(Key t) {
         if (t == null) return;
-        if (t == moveSrc || !movable(t)) { moveSrc = null; tapKey = null; flash("أُلغي النقل"); return; }
+        if (t == moveSrc || !target(t)) { moveSrc = null; tapKey = null; flash("أُلغي النقل"); return; }
+        boolean host = t.code == Layouts.HOST;
+        String name = host ? "الخانة الفارغة" : "«" + t.label + "»";
         boolean done = thirdTap(t == tapKey);
         tapKey = t;
-        if (!done) { flash("«" + t.label + "»  " + tapCount + " من 3"); return; }
+        if (!done) { flash(name + "  " + tapCount + " من 3"); return; }
         Key a = moveSrc;
         moveSrc = null; tapKey = null;
         swapKeys(a, t);
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-        flash("تبادل «" + a.label + "» و«" + t.label + "» مكانيهما");
+        flash(host ? "نُقل «" + a.label + "» إلى الخانة الفارغة، وصار مكانه فارغًا"
+                : "تبادل «" + a.label + "» و«" + t.label + "» مكانيهما");
     }
 
     private void toolTap(int t) {
@@ -1280,15 +1477,19 @@ final class KeyboardView extends View {
 
     private String orderKey() { return arabic ? "order_ar_" + layoutAr : "order_en_" + layoutEn; }
 
+    private static final String HOST_MARK = "\u0002";
+
     private List<Key> letterSlots() {
         List<Key> out = new ArrayList<>();
-        for (int i = 0; i < 3 && i < rows.size(); i++) for (Key k : rows.get(i)) if (movable(k)) out.add(k);
+        for (List<Key> r : rows) for (Key k : r) if (target(k)) out.add(k);
         return out;
     }
 
+    private static String slotLabel(Key k) { return k.code == Layouts.HOST ? HOST_MARK : k.label; }
+
     private void saveOrder() {
         StringBuilder b = new StringBuilder();
-        for (Key k : letterSlots()) b.append(b.length() > 0 ? "\u0001" : "").append(k.label);
+        for (Key k : letterSlots()) b.append(b.length() > 0 ? "\u0001" : "").append(slotLabel(k));
         Prefs.of(getContext()).edit().putString(orderKey(), b.toString()).apply();
     }
 
@@ -1298,15 +1499,18 @@ final class KeyboardView extends View {
         if (saved == null || saved.isEmpty()) return;
         String[] labels = saved.split("\u0001");
         List<Key> slots = letterSlots();
+        // ترتيب محفوظ قبل الخانة الفارغة: الخانة تبقى في مكانها آخر الخانات
+        if (labels.length == slots.size() - 1 && !saved.contains(HOST_MARK)) {
+            labels = java.util.Arrays.copyOf(labels, labels.length + 1);
+            labels[labels.length - 1] = HOST_MARK;
+        }
         if (labels.length != slots.size()) return;
         java.util.Map<String, Key> byLabel = new java.util.HashMap<>();
-        for (Key k : slots) byLabel.put(k.label, k);
+        for (Key k : slots) byLabel.put(slotLabel(k), k);
         for (String l : labels) if (!byLabel.containsKey(l)) return;
         int n = 0;
-        for (int i = 0; i < 3; i++) {
-            List<Key> r = rows.get(i);
-            for (int j = 0; j < r.size(); j++) if (movable(r.get(j))) r.set(j, byLabel.get(labels[n++]));
-        }
+        for (List<Key> r : rows)
+            for (int j = 0; j < r.size(); j++) if (r.get(j).slot) r.set(j, byLabel.get(labels[n++]));
     }
 
     private void loadToolOrder() {
@@ -1341,6 +1545,7 @@ final class KeyboardView extends View {
         if (k == null) return;
         k.down = true;
         svc.feedback(this);
+        if (k.code == Layouts.DEL && mode == MODE_HAND && hasInk()) { clearInk(); return; } // يمسح ما على السبورة أولًا
         if (k.code == Layouts.DEL) {
             svc.deleteOnce(false);
             p.repeatRun = new Runnable() {
@@ -1401,6 +1606,22 @@ final class KeyboardView extends View {
         p.curX = x; p.curY = y;
         if (p.moveRun != null && Math.hypot(x - p.downX, y - p.downY) > 14 * dp) { h.removeCallbacks(p.moveRun); p.moveRun = null; }
         if (p.region == 0 && moveSrc != null) return;
+        if (p.region == 5) {
+            if (id == boardPtr && curStroke != null) {
+                float lx = Math.max(boardRect.left, Math.min(boardRect.right, x)) - boardRect.left;
+                float ly = Math.max(boardRect.top, Math.min(boardRect.bottom, y)) - boardRect.top;
+                float[] last = curStroke.get(curStroke.size() - 1);
+                if (Math.hypot(lx - last[0], ly - last[1]) >= 1.5f * dp) {
+                    curStroke.add(new float[]{lx, ly, SystemClock.uptimeMillis()});
+                    invalidate();
+                }
+            }
+            return;
+        }
+        if (p.region == 4) {
+            if (indexIn(digRects, x, y) != pressedDig && pressedDig != -1) { pressedDig = -1; cancelLong(p); invalidate(); }
+            return;
+        }
         if (p.region == 1 && pressedTool == T_FOLD && !folded) {
             // سحب السهم: إلى الأعلى تكبر اللوحة وحروفها، وإلى الأسفل تصغر
             float dy = rawY - p.rawDownY;
@@ -1504,7 +1725,10 @@ final class KeyboardView extends View {
                         }
                     } else {
                         int s = indexIn(suggRects, x, y);
-                        if (s >= 0 && s == pressedSugg && s < suggestions.size()) svc.onSuggestion(suggestions.get(s));
+                        if (s >= 0 && s == pressedSugg && s < suggestions.size()) {
+                            if (mode == MODE_HAND) svc.onHandPick(suggestions.get(s));
+                            else svc.onSuggestion(suggestions.get(s));
+                        }
                     }
                 }
                 pressedSugg = -1;
@@ -1513,6 +1737,20 @@ final class KeyboardView extends View {
                 String[] items = extraItems();
                 if (t >= 0 && t == pressedTash && t < items.length) svc.onText(items[t]);
                 pressedTash = -1;
+            } else if (p.region == 4) {
+                int t = indexIn(digRects, x, y);
+                String[] items = digitItems();
+                if (!p.longFired && t >= 0 && t == pressedDig && t < items.length) svc.onText(items[t]);
+                pressedDig = -1;
+            } else if (p.region == 5) {
+                if (id == boardPtr && curStroke != null) {
+                    strokes.add(curStroke);
+                    curStroke = null;
+                    boardPtr = -1;
+                    // بعد توقف قصير عن الكتابة تتحول الكلمة إلى نص
+                    h.removeCallbacks(handRun);
+                    h.postDelayed(handRun, HAND_PAUSE);
+                }
             } else if (p.key != null && moveSrc != null && !p.longFired) {
                 moveTap(keyAt(x, y) == p.key ? p.key : null);
             } else if (p.key != null) {
@@ -1529,7 +1767,8 @@ final class KeyboardView extends View {
                 }
             }
         } else {
-            pressedTool = pressedSugg = pressedTash = -1;
+            pressedTool = pressedSugg = pressedTash = pressedDig = -1;
+            if (p.region == 5 && id == boardPtr) { curStroke = null; boardPtr = -1; }
         }
         release(p);
         if (popupOwner == p) popupOwner = null;
@@ -1559,7 +1798,7 @@ final class KeyboardView extends View {
             return;
         }
         if (k.code == Layouts.CAT) { emojiCat = k.arg; emojiPage = 0; rebuild(); return; }
-        if (k.code == 1) return;
+        if (k.code == 1 || k.code == Layouts.HOST) return;
         svc.onKey(k, k.text != null && shift > 0 && !arabic ? k.text.toUpperCase() : k.text);
     }
 
@@ -1581,6 +1820,8 @@ final class KeyboardView extends View {
         for (int i = ptrs.size() - 1; i >= 0; i--) release(ptrs.valueAt(i));
         ptrs.clear();
         popupOwner = null;
-        pressedTool = pressedSugg = pressedTash = -1;
+        pressedTool = pressedSugg = pressedTash = pressedDig = -1;
+        curStroke = null;
+        boardPtr = -1;
     }
 }

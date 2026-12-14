@@ -36,6 +36,10 @@ import java.util.List;
 public final class MainActivity extends Activity {
     static final String EXTRA_ASK_MIC = "ask_mic";
     static final String EXTRA_SWITCH = "switch_ime";
+    /** فُتحت الإعدادات من ترس اللوحة أو من النتوء: يظهر زر «رجوع إلى الكتابة». */
+    static final String EXTRA_FROM_KB = "from_kb";
+    private boolean fromKb;
+    private TextView backBar;
     /** فُتح التطبيق من النتوء: تظهر قائمة اللوحات، وبعد اختيار كيبوردي يعود المستخدم إلى ما كان فيه. */
     private int switchStage;
     private static final int GOLD = 0xFFF2B632, CREAM = 0xFFFFF3DC, INK = 0xFF1A120B, GREEN = 0xFF22C55E, RED = 0xFFEF4444;
@@ -107,6 +111,7 @@ public final class MainActivity extends Activity {
             bold = Typeface.DEFAULT_BOLD;
             medium = Typeface.DEFAULT;
         }
+        fromKb = getIntent().getBooleanExtra(EXTRA_FROM_KB, false);
         build();
         if (getIntent().getBooleanExtra(EXTRA_ASK_MIC, false)) askMic();
         if (getIntent().getBooleanExtra(EXTRA_SWITCH, false)) switchStage = 1;
@@ -118,6 +123,22 @@ public final class MainActivity extends Activity {
         super.onNewIntent(i);
         if (i.getBooleanExtra(EXTRA_ASK_MIC, false)) askMic();
         if (i.getBooleanExtra(EXTRA_SWITCH, false)) { switchStage = 1; if (hasWindowFocus()) onWindowFocusChanged(true); }
+        fromKb = i.getBooleanExtra(EXTRA_FROM_KB, false);
+        if (backBar != null) backBar.setVisibility(fromKb ? View.VISIBLE : View.GONE);
+    }
+
+    /** يرجع إلى التطبيق الذي كنت تكتب فيه، واللوحة تظهر من جديد. */
+    private void backToTyping() {
+        Prefs.of(this).edit().putLong(KiboardService.SHOW_REQ, System.currentTimeMillis()).apply();
+        fromKb = false;
+        finishAndRemoveTask();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (fromKb) { backToTyping(); return; }
+        super.onBackPressed();
     }
 
     @Override
@@ -153,7 +174,7 @@ public final class MainActivity extends Activity {
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.addView(text("النتوء: زر الرجوع إلى كيبوردي", 16, bold, CREAM));
-        texts.addView(text("لسان صغير على حافة الشاشة يظهر حين تستعمل لوحة أخرى؛ المسه مرة لتعود، ومرتين لهذه الإعدادات، واسحبه لتغيّر موضعه", 13, medium, 0x99FFF3DC));
+        texts.addView(text("لسان صغير على حافة الشاشة يظهر حين تستعمل لوحة أخرى؛ المسه مرة لتظهر كيبوردي، ومرتين لهذه الإعدادات، واسحبه لتغيّر موضعه", 13, medium, 0x99FFF3DC));
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tabSwitch = new Switch(this);
         int[][] states = {{android.R.attr.state_checked}, {}};
@@ -232,7 +253,10 @@ public final class MainActivity extends Activity {
             // أُغلقت القائمة: إن صارت كيبوردي هي اللوحة نرجع إلى التطبيق السابق، وإلا نبقى في الإعدادات
             switchStage = 0;
             String cur = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
-            if (cur != null && cur.startsWith(getPackageName() + "/")) moveTaskToBack(true);
+            if (cur != null && cur.startsWith(getPackageName() + "/")) {
+                Prefs.of(this).edit().putLong(KiboardService.SHOW_REQ, System.currentTimeMillis()).apply();
+                moveTaskToBack(true);
+            }
             else Toast.makeText(this, "لم تُختر كيبوردي. اضغط «اختر اللوحة» في الخطوة 2", Toast.LENGTH_LONG).show();
         }
     }
@@ -288,17 +312,25 @@ public final class MainActivity extends Activity {
         int p = (int) (18 * dp);
         root.setPadding(p, (int) (28 * dp), p, (int) (40 * dp));
         sv.addView(root);
+        LinearLayout frame = new LinearLayout(this);
+        frame.setOrientation(LinearLayout.VERTICAL);
+        frame.setBackground(bg);
+        // زر ثابت أعلى الشاشة: يخرج من الإعدادات إلى الكتابة مباشرة
+        backBar = button("↩  رجوع إلى الكتابة", GOLD, INK);
+        backBar.setOnClickListener(v -> backToTyping());
+        backBar.setVisibility(fromKb ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        int bm = (int) (12 * dp);
+        blp.setMargins(bm, (int) (30 * dp), bm, (int) (4 * dp));
+        frame.addView(backBar, blp);
+        frame.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         if (Flavor.ADS) {
             // البانر أسفل شاشة الإعدادات فقط، ولا إعلانات على اللوحة نفسها أبدًا
-            LinearLayout frame = new LinearLayout(this);
-            frame.setOrientation(LinearLayout.VERTICAL);
-            frame.setBackground(bg);
-            frame.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             bannerBox = new android.widget.FrameLayout(this);
             frame.addView(bannerBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             setContentView(frame);
             if (Unlock.showAds(this)) Ads.start(this, () -> { if (Unlock.showAds(this)) Ads.banner(this, bannerBox); });
-        } else setContentView(sv);
+        } else setContentView(frame);
 
         TextView title = text(CloudVoice.available() ? "كيبوردي VIP" : "كيبوردي", 34, bold, GOLD);
         title.setGravity(Gravity.CENTER);

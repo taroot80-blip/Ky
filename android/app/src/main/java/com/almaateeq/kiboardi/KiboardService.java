@@ -3,9 +3,12 @@ package com.almaateeq.kiboardi;
 import android.Manifest;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.Build;
 import android.inputmethodservice.InputMethodService;
 import android.media.AudioManager;
 import android.os.Bundle;
@@ -13,6 +16,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.speech.RecognitionListener;
+import android.speech.RecognitionService;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
@@ -78,6 +82,7 @@ public final class KiboardService extends InputMethodService {
         if (cm != null) cm.removePrimaryClipChangedListener(clipListener);
         if (cloud != null) { cloud.stop(); cloud = null; }
         destroyRecognizer();
+        hand.close();
         if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
         words.save();
         super.onDestroy();
@@ -94,6 +99,23 @@ public final class KiboardService extends InputMethodService {
 
     @Override
     public boolean onEvaluateFullscreenMode() { return false; }
+
+    /** طلب إظهار اللوحة: من النتوء العائم أو من زر «رجوع إلى الكتابة» في الإعدادات. */
+    static final String SHOW_REQ = "show_req";
+
+    @Override
+    public void onStartInput(EditorInfo attribute, boolean restarting) {
+        super.onStartInput(attribute, restarting);
+        long req = Prefs.of(this).getLong(SHOW_REQ, 0);
+        if (req == 0) return;
+        if (System.currentTimeMillis() - req < 10000 && attribute != null
+                && (attribute.inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_NULL) {
+            Prefs.of(this).edit().putLong(SHOW_REQ, 0).apply();
+            if (Build.VERSION.SDK_INT >= 28) h.postDelayed(() -> { try { requestShowSelf(0); } catch (Exception ignored) {} }, 120);
+        } else if (System.currentTimeMillis() - req >= 10000) {
+            Prefs.of(this).edit().putLong(SHOW_REQ, 0).apply();
+        }
+    }
 
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
@@ -119,6 +141,8 @@ public final class KiboardService extends InputMethodService {
         view.numericOnly = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME;
         view.arabic = Prefs.arabic(this);
         view.extra = Prefs.of(this).getInt("extra", Prefs.get(this, Prefs.TASHKEEL) ? 1 : 0);
+        if (view.extra > 2) view.extra = 0; // صف الأرقام صار ثابتًا فوق اللوحة
+        view.digitsArabic = digitsArabic(view.arabic);
         view.menuOpen = false;
         view.fontMenu = false;
         view.themeMenu = false;
@@ -191,6 +215,7 @@ public final class KiboardService extends InputMethodService {
             case Layouts.SYM: view.symbols = true; view.moreSymbols = false; view.rebuild(); return;
             case Layouts.MORE: view.moreSymbols = !view.moreSymbols; view.rebuild(); return;
             case Layouts.ABC:
+                if (view.mode == KeyboardView.MODE_HAND) { view.symbols = false; closeHand(); return; }
                 view.symbols = false; view.moreSymbols = false; view.mode = KeyboardView.MODE_KEYS; view.rebuild();
                 refreshSuggestions();
                 return;
@@ -199,6 +224,7 @@ public final class KiboardService extends InputMethodService {
                 return;
             case Layouts.EMOJI: view.openMode(KeyboardView.MODE_EMOJI); return;
             case Layouts.SWITCH: onLongSpace(); return;
+            case Layouts.HOST: return; // الخانة الفارغة لا تكتب شيئًا
             case Layouts.CLEAR:
                 clips.clear(); view.clipPage = 0; view.rebuild(); view.flash("مُسحت الحافظة"); return;
             case KeyboardView.CLIP: ic.commitText(text, 1); view.flash("لُصق ✓"); return;
@@ -322,6 +348,8 @@ public final class KiboardService extends InputMethodService {
 
     private void setLanguage(boolean ar, boolean syncSystem) {
         view.arabic = ar;
+        view.digitsArabic = digitsArabic(ar);
+        if (view.mode == KeyboardView.MODE_HAND) { view.clearInk(); hand.prepare(ar, handCb); }
         Prefs.setArabic(this, ar);
         view.shift = 0;
         view.rebuild();
@@ -347,6 +375,19 @@ public final class KiboardService extends InputMethodService {
             }
         } catch (Exception ignored) {
         }
+    }
+
+    /** الأرقام في الصف العلوي: لكل لغة اختيارها، والضغط المطوّل على أي رقم يقلبها. */
+    private boolean digitsArabic(boolean arabicBoard) {
+        return Prefs.of(this).getBoolean(arabicBoard ? "dig_ar" : "dig_en", arabicBoard);
+    }
+
+    void flipDigits() {
+        boolean now = !view.digitsArabic;
+        view.digitsArabic = now;
+        Prefs.of(this).edit().putBoolean(view.arabic ? "dig_ar" : "dig_en", now).apply();
+        view.invalidate();
+        view.flash(now ? "الأرقام عربية ١٢٣" : "الأرقام إنجليزية 123");
     }
 
     /** النصف السفلي من مفتاح النقطة: يُنزل اللوحة ويخفيها. */
@@ -380,7 +421,7 @@ public final class KiboardService extends InputMethodService {
     /** الكلمة الجارية والكلمة التي قبلها. */
     private String[] currentWords(InputConnection ic) {
         CharSequence b = ic.getTextBeforeCursor(80, 0);
-        if (b == null) return new String[]{"", ""};
+        if (b == null) return new String[]{"", "", ""};
         String s = b.toString();
         int i = s.length();
         while (i > 0 && Words.isWordChar(s.charAt(i - 1))) i--;
@@ -390,12 +431,21 @@ public final class KiboardService extends InputMethodService {
         int k = j;
         while (k > 0 && Words.isWordChar(s.charAt(k - 1))) k--;
         String prev = j < i && j > k ? s.substring(k, j) : "";
-        return new String[]{cur, prev};
+        String prev2 = "";
+        if (!prev.isEmpty()) {
+            int a = k;
+            while (a > 0 && s.charAt(a - 1) == ' ') a--;
+            int b2 = a;
+            while (b2 > 0 && Words.isWordChar(s.charAt(b2 - 1))) b2--;
+            if (a < k && a > b2) prev2 = s.substring(b2, a);
+        }
+        return new String[]{cur, prev, prev2};
     }
 
     private void refreshSuggestions() {
         if (view == null) return;
         InputConnection ic = getCurrentInputConnection();
+        if (view.mode == KeyboardView.MODE_HAND) return; // الشريط يعرض بدائل الكتابة اليدوية
         if (ic == null || noSuggest || view.mode != KeyboardView.MODE_KEYS || view.numericOnly) {
             view.setSuggestions(Collections.emptyList());
             return;
@@ -404,7 +454,8 @@ public final class KiboardService extends InputMethodService {
         if (sel != null && sel.length() > 0) { view.setSuggestions(Collections.emptyList()); return; }
         String[] w = currentWords(ic);
         boolean ar = w[0].isEmpty() ? view.arabic : Words.isArabic(w[0]);
-        List<String> s = words.suggest(stripMarks(w[0]), stripMarks(w[1]), ar);
+        // بداية جملة: لا كلمة قبلها، أو قبلها علامة نهاية جملة
+        List<String> s = words.suggest(stripMarks(w[0]), stripMarks(w[1]), stripMarks(w[2]), ar);
         view.setSuggestions(s);
     }
 
@@ -426,7 +477,7 @@ public final class KiboardService extends InputMethodService {
         if (!w[0].isEmpty()) ic.deleteSurroundingText(w[0].length(), 0);
         ic.commitText(word + " ", 1);
         ic.endBatchEdit();
-        if (canLearn()) words.learn(stripMarks(w[1]), word);
+        if (canLearn()) words.learn(stripMarks(w[2]), stripMarks(w[1]), stripMarks(word));
         autoSpaced = true;
         if (view.shift == 1) view.shift = 0;
         updateShift();
@@ -438,7 +489,7 @@ public final class KiboardService extends InputMethodService {
         if (!canLearn()) return;
         String[] w = currentWords(ic);
         String word = stripMarks(w[0]);
-        if (word.length() >= 2) words.learn(stripMarks(w[1]), word);
+        if (word.length() >= 2) words.learn(stripMarks(w[2]), stripMarks(w[1]), word);
     }
 
     // ———————————————————— شريط الأدوات ————————————————————
@@ -540,6 +591,13 @@ public final class KiboardService extends InputMethodService {
                 }
                 return;
             case KeyboardView.T_PASTE:
+                if (longPress || view.mode == KeyboardView.MODE_CLIPS) {
+                    // الضغط المطوّل على اللصق يفتح سجل الحافظة (كان له زر مستقل صار للكتابة اليدوية)
+                    if (view.mode == KeyboardView.MODE_CLIPS) { view.mode = KeyboardView.MODE_KEYS; view.rebuild(); refreshSuggestions(); }
+                    else if (!Prefs.get(this, Prefs.CLIPS)) view.flash("سجل الحافظة مطفأ من الإعدادات");
+                    else { view.clipPage = 0; view.openMode(KeyboardView.MODE_CLIPS); }
+                    return;
+                }
                 if (ic == null) return;
                 ic.performContextMenuAction(android.R.id.paste);
                 return;
@@ -548,10 +606,15 @@ public final class KiboardService extends InputMethodService {
                 ic.performContextMenuAction(android.R.id.selectAll);
                 view.flash("حُدّد النص كله");
                 return;
-            case KeyboardView.T_CLIPS:
-                if (view.mode == KeyboardView.MODE_CLIPS) { view.mode = KeyboardView.MODE_KEYS; view.rebuild(); refreshSuggestions(); }
-                else if (!Prefs.get(this, Prefs.CLIPS)) view.flash("سجل الحافظة مطفأ من الإعدادات");
-                else { view.clipPage = 0; view.openMode(KeyboardView.MODE_CLIPS); }
+            case KeyboardView.T_HAND:
+                if (view.mode == KeyboardView.MODE_HAND) { closeHand(); return; }
+                if (view.listening) stopListening();
+                view.symbols = false;
+                view.clearInk();
+                view.setSuggestions(Collections.emptyList());
+                view.openMode(KeyboardView.MODE_HAND);
+                hand.prepare(view.arabic, handCb);
+                if (hand.isReady()) view.flash("اكتب كلمة بإصبعك على السبورة");
                 return;
             case KeyboardView.T_TASHKEEL:
                 if (!view.arabic) { view.flash("التشكيل في اللوحة العربية"); return; }
@@ -561,11 +624,73 @@ public final class KiboardService extends InputMethodService {
                 view.toggleFold();
                 return;
             case KeyboardView.T_SETTINGS:
-                Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                // من الترس: الإعدادات تعرض زر «رجوع إلى الكتابة» يعيدك إلى التطبيق واللوحة مفتوحة
+                Intent i = new Intent(this, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra(MainActivity.EXTRA_FROM_KB, true);
                 startActivity(i);
                 return;
             default: break;
         }
+    }
+
+    // ———————————————————— الكتابة بخط اليد ————————————————————
+
+    private final Hand hand = new Hand();
+    private String lastHand; // آخر كلمة كُتبت من السبورة، لتُستبدل إن اختير بديلها
+    private final Hand.Callback handCb = new Hand.Callback() {
+        @Override public void onStatus(String msg) { if (view != null) view.flash(msg); }
+        @Override public void onResult(List<String> c) {
+            if (view == null || view.mode != KeyboardView.MODE_HAND) return;
+            if (c.isEmpty()) { view.flash("لم أتعرّف على الكتابة، اكتب مرة أخرى"); return; }
+            commitHand(c.get(0));
+            view.setSuggestions(c.size() > 1 ? new ArrayList<>(c.subList(1, c.size())) : Collections.emptyList());
+        }
+    };
+
+    void recognizeInk(List<List<float[]>> strokes, float w, float hgt) {
+        InputConnection ic = getCurrentInputConnection();
+        CharSequence b = ic == null ? null : ic.getTextBeforeCursor(20, 0);
+        hand.recognize(strokes, w, hgt, b == null ? "" : b.toString(), handCb);
+    }
+
+    private void commitHand(String word) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence before = ic.getTextBeforeCursor(1, 0);
+        boolean needSpace = before != null && before.length() == 1 && !Character.isWhitespace(before.charAt(0));
+        String t = (needSpace ? " " : "") + word;
+        ic.commitText(t, 1);
+        lastHand = t;
+    }
+
+    /** لمس بديل في الشريط: يحل محل آخر كلمة كتبتها السبورة. */
+    void onHandPick(String word) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        ic.beginBatchEdit();
+        if (lastHand != null) {
+            CharSequence b = ic.getTextBeforeCursor(lastHand.length(), 0);
+            if (b != null && lastHand.contentEquals(b)) {
+                ic.deleteSurroundingText(lastHand.length(), 0);
+                lastHand = lastHand.startsWith(" ") ? " " + word : word;
+                ic.commitText(lastHand, 1);
+                ic.endBatchEdit();
+                view.setSuggestions(Collections.emptyList());
+                return;
+            }
+        }
+        commitHand(word);
+        ic.endBatchEdit();
+        view.setSuggestions(Collections.emptyList());
+    }
+
+    private void closeHand() {
+        view.clearInk();
+        view.mode = KeyboardView.MODE_KEYS;
+        view.rebuild();
+        lastHand = null;
+        refreshSuggestions();
     }
 
     /** التراجع والإعادة: Ctrl+Z وCtrl+Shift+Z، وتفهمهما حقول الكتابة في أندرويد والمتصفحات. */
@@ -600,7 +725,59 @@ public final class KiboardService extends InputMethodService {
             return;
         }
         micOn = true;
+        freeFails = 0;
+        services = recognitionServices();
+        svcIdx = 0;
+        langIdx = 0;
         listenOnce();
+    }
+
+    // خدمات التعرّف على الكلام في الهاتف، وخدمة Google أولًا لأنها الأدق بالعربية
+    private List<ComponentName> services = new ArrayList<>();
+    private int svcIdx, langIdx, freeFails;
+    private boolean readySeen;
+    private static final String[][] LANGS = {{"ar-KW", "ar-SA", "ar"}, {"en-US", "en"}};
+
+    private List<ComponentName> recognitionServices() {
+        List<ComponentName> out = new ArrayList<>();
+        try {
+            List<ResolveInfo> l = getPackageManager().queryIntentServices(new Intent(RecognitionService.SERVICE_INTERFACE), 0);
+            String[] prefer = {"com.google.android.googlequicksearchbox", "com.google.android.tts"};
+            for (String pkg : prefer)
+                for (ResolveInfo r : l)
+                    if (r.serviceInfo != null && pkg.equals(r.serviceInfo.packageName))
+                        out.add(new ComponentName(r.serviceInfo.packageName, r.serviceInfo.name));
+            for (ResolveInfo r : l) {
+                if (r.serviceInfo == null) continue;
+                ComponentName c = new ComponentName(r.serviceInfo.packageName, r.serviceInfo.name);
+                if (!out.contains(c)) out.add(c);
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    /** الخدمة الحالية لا تعمل: ننتقل إلى التالية، وإن نفدت الخدمات نخبر المستخدم بالسبب. */
+    private void nextServiceOr(int error) {
+        destroyRecognizer();
+        freeFails = 0;
+        if (svcIdx + 1 < services.size()) {
+            svcIdx++;
+            view.setListening(true, "");
+            h.postDelayed(relisten, 200);
+            return;
+        }
+        micOn = false;
+        view.setListening(false, null);
+        String msg;
+        switch (error) {
+            case SpeechRecognizer.ERROR_NETWORK:
+            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: msg = "الكتابة بالصوت تحتاج إنترنت"; break;
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: msg = "اسمح لتطبيق Google باستخدام المايك من إعدادات الهاتف"; break;
+            case 12: case 13: msg = "ثبّت العربية في «التعرّف على الكلام» من إعدادات Google"; break;
+            default: msg = "تعذّر التعرف على الكلام (رمز " + error + ")"; break;
+        }
+        view.flash(msg);
     }
 
     /** صوت Google Cloud عبر وسيط الموقع: يسمع ويكتب حتى يُضغط الإيقاف. */
@@ -616,7 +793,9 @@ public final class KiboardService extends InputMethodService {
             @Override public void onFail(String reason) {
                 if (cloud != self[0]) return;
                 cloud = null;
-                if (view != null) view.flash("تعذّر صوت Google، فأكملتُ بالصوت المجاني");
+                if (view != null) view.flash("mic".equals(reason) ? "المايك محجوز لتطبيق آخر، فجرّبتُ الصوت المجاني"
+                        : "empty".equals(reason) ? "لم يرجع نص من صوت Google، فأكملتُ بالصوت المجاني"
+                        : "تعذّر صوت Google (" + reason + ")، فأكملتُ بالصوت المجاني");
                 startFreeVoice();
             }
         });
@@ -632,21 +811,46 @@ public final class KiboardService extends InputMethodService {
     private void listenOnce() {
         if (!micOn) return;
         destroyRecognizer();
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        readySeen = false;
+        ComponentName comp = svcIdx < services.size() ? services.get(svcIdx) : null;
+        try {
+            recognizer = comp != null ? SpeechRecognizer.createSpeechRecognizer(this, comp)
+                    : SpeechRecognizer.createSpeechRecognizer(this);
+        } catch (Exception e) {
+            nextServiceOr(SpeechRecognizer.ERROR_CLIENT);
+            return;
+        }
         recognizer.setRecognitionListener(new RecognitionListener() {
-            @Override public void onReadyForSpeech(Bundle b) { view.setListening(true, ""); }
+            @Override public void onReadyForSpeech(Bundle b) { readySeen = true; view.setListening(true, "🎙 أسمعك… تكلّم"); }
             @Override public void onBeginningOfSpeech() {}
             @Override public void onRmsChanged(float v) {}
             @Override public void onBufferReceived(byte[] b) {}
             @Override public void onEndOfSpeech() {}
             @Override public void onError(int error) {
+                if (!micOn) { destroyRecognizer(); view.setListening(false, null); return; }
+                // اللغة غير مثبتة في الخدمة: نجرب صيغة أخرى للعربية، ثم خدمة أخرى
+                if (error == 12 || error == 13) {
+                    String[] ls = LANGS[view.arabic ? 0 : 1];
+                    if (langIdx + 1 < ls.length) { langIdx++; destroyRecognizer(); h.postDelayed(relisten, 150); }
+                    else { langIdx = 0; nextServiceOr(error); }
+                    return;
+                }
                 // السكتة أو عدم فهم كلمة لا يوقف المايك: نعود للاستماع مباشرة
-                if (micOn && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                        || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT)) {
+                if (readySeen && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
+                    freeFails = 0;
                     destroyRecognizer();
                     h.postDelayed(relisten, 150);
                     return;
                 }
+                // أخطاء سريعة متكررة قبل أن يبدأ السماع: كانت تُعاد بصمت فيبقى المايك يومض بلا كتابة
+                if (++freeFails < 3 && (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT
+                        || error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
+                    destroyRecognizer();
+                    h.postDelayed(relisten, 400);
+                    return;
+                }
+                if (error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && error != SpeechRecognizer.ERROR_NETWORK
+                        && error != SpeechRecognizer.ERROR_NETWORK_TIMEOUT) { nextServiceOr(error); return; }
                 micOn = false;
                 view.setListening(false, null);
                 String msg;
@@ -664,6 +868,7 @@ public final class KiboardService extends InputMethodService {
             @Override public void onResults(Bundle b) {
                 ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (r != null && !r.isEmpty()) commitSpoken(r.get(0));
+                freeFails = 0;
                 destroyRecognizer();
                 if (micOn) { view.setListening(true, ""); h.postDelayed(relisten, 100); }
                 else view.setListening(false, null);
@@ -676,17 +881,22 @@ public final class KiboardService extends InputMethodService {
         });
         Intent in = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         in.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        String lang = view.arabic ? "ar-KW" : "en-US";
+        String[] ls = LANGS[view.arabic ? 0 : 1];
+        String lang = ls[Math.min(langIdx, ls.length - 1)];
         in.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
         in.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
         in.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         in.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
         // مهلة أطول للسكوت قبل أن تُعدّ الجملة منتهية (تحترمها بعض خدمات الكلام)
-        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
-        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
-        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L);
+        // كان هنا «أقل طول 15 ثانية»، فبعض الخدمات لا تعيد النص إلا بعد 15 ثانية أو لا تعيده أبدًا
+        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
         view.setListening(true, "");
-        recognizer.startListening(in);
+        try {
+            recognizer.startListening(in);
+        } catch (Exception e) {
+            nextServiceOr(SpeechRecognizer.ERROR_CLIENT);
+        }
     }
 
     private void commitSpoken(String s) {

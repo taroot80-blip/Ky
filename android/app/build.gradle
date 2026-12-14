@@ -11,8 +11,8 @@ android {
         applicationId 'com.almaateeq.kiboardi'
         minSdk 26
         targetSdk 36
-        versionCode 29
-        versionName '3.2.6'
+        versionCode 30
+        versionName '3.3.0'
         // صوت Google الدقيق: الرمز يُحقن من أسرار المستودع في النسخة الشخصية فقط
         buildConfigField 'String', 'CLOUD_TOKEN', '""'
     }
@@ -70,6 +70,8 @@ android {
 }
 
 dependencies {
+    // الكتابة بخط اليد (السبورة) في كل النسخ
+    implementation 'com.google.mlkit:digital-ink-recognition:18.1.0'
     adsImplementation 'com.google.android.gms:play-services-ads:23.6.0'
     adsImplementation 'com.google.android.ump:user-messaging-platform:3.1.0'
     adsImplementation 'com.android.billingclient:billing:8.0.0'

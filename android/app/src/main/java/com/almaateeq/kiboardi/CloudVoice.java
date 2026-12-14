@@ -60,21 +60,35 @@ final class CloudVoice {
     boolean start() {
         int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         if (min <= 0) return false;
-        final AudioRecord rec;
-        try {
-            rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, FRAME * 2 * 8));
-            if (rec.getState() != AudioRecord.STATE_INITIALIZED) { rec.release(); return false; }
-            rec.startRecording();
-        } catch (Exception e) {
-            return false;
-        }
+        AudioRecord rec = open(MediaRecorder.AudioSource.VOICE_RECOGNITION, min);
+        if (rec == null) rec = open(MediaRecorder.AudioSource.MIC, min);
+        if (rec == null) return false;
+        final AudioRecord r = rec;
         running = true;
-        recorder = new Thread(() -> loop(rec), "kiboardi-cloud-voice");
+        recorder = new Thread(() -> loop(r), "kiboardi-cloud-voice");
         recorder.start();
         status();
         return true;
     }
+
+    @SuppressLint("MissingPermission")
+    private static AudioRecord open(int source, int min) {
+        try {
+            AudioRecord rec = new AudioRecord(source, RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, FRAME * 2 * 8));
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) { rec.release(); return null; }
+            rec.startRecording();
+            if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) { rec.release(); return null; }
+            return rec;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** مستوى الصوت الآن (0..5) ليرى المستخدم أن المايك يسمعه فعلًا. */
+    private volatile int level;
+    private long lastLevelPost;
+    private int emptyInRow;
 
     void stop() {
         running = false;
@@ -87,8 +101,8 @@ final class CloudVoice {
         byte[] bytes = new byte[FRAME * 2];
         java.util.ArrayDeque<byte[]> preroll = new java.util.ArrayDeque<>();
         ByteArrayOutputStream seg = null;
-        double noise = 300;
-        int silentMs = 0, segMs = 0, voicedMs = 0;
+        double noise = 200;
+        int silentMs = 0, segMs = 0, voicedMs = 0, zeroMs = 0;
         try {
             while (running) {
                 int n = rec.read(frame, 0, FRAME);
@@ -100,7 +114,14 @@ final class CloudVoice {
                     bytes[2 * i + 1] = (byte) ((frame[i] >> 8) & 0xff);
                 }
                 double rms = Math.sqrt(sum / n);
-                boolean voiced = rms > Math.max(450, noise * 2.8);
+                // كان الحد عاليًا (450) فلا يُعدّ الكلام الهادئ كلامًا ولا يُرسل شيء
+                boolean voiced = rms > Math.max(180, noise * 2.5);
+                // المايك يعطي صمتًا تامًا: تطبيق آخر يحجزه، فلا فائدة من الانتظار
+                if (rms < 1) { zeroMs += 20; if (zeroMs >= 3000) { failNow("mic"); break; } } else zeroMs = 0;
+                int lv = rms < 60 ? 0 : (int) Math.min(5, Math.log(rms / 60) / Math.log(2.2) + 1);
+                level = lv;
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - lastLevelPost > 250) { lastLevelPost = now; status(); }
                 byte[] copy = java.util.Arrays.copyOf(bytes, n * 2);
 
                 if (seg == null) {
@@ -157,7 +178,14 @@ final class CloudVoice {
                         listener.onFail(e);
                         return;
                     }
-                    if (t != null && !t.isEmpty()) listener.onText(t);
+                    if (t != null && !t.isEmpty()) { emptyInRow = 0; listener.onText(t); }
+                    else if (++emptyInRow >= 2) {
+                        // جملتان لم يرجع لهما نص: نكمل بالصوت المجاني بدل الوميض بلا كتابة
+                        failed = true;
+                        running = false;
+                        listener.onFail("empty");
+                        return;
+                    }
                     status();
                 });
             });
@@ -166,11 +194,21 @@ final class CloudVoice {
         }
     }
 
+    private void failNow(String why) {
+        main.post(() -> {
+            if (failed) return;
+            failed = true;
+            running = false;
+            listener.onFail(why);
+        });
+    }
+
     private void status() {
         main.post(() -> {
             if (failed) return;
-            if (pending.get() > 0) listener.onStatus("✦ أكتب ما قلتَه…");
-            else if (running) listener.onStatus("✦ أسمعك (صوت Google الدقيق)… المس هنا للإيقاف");
+            String bars = "▮▮▮▮▮".substring(0, level) + "▯▯▯▯▯".substring(level);
+            if (pending.get() > 0) listener.onStatus("✦ أكتب ما قلتَه…  " + bars);
+            else if (running) listener.onStatus("✦ أسمعك " + bars + "  المس هنا للإيقاف");
         });
     }
 

@@ -1,0 +1,106 @@
+# common phrases used to predict the next word (never shown as-is)
+how are you
+how are you doing
+i am fine thank you
+i am good thanks
+good morning
+good afternoon
+good evening
+good night
+thank you so much
+thank you very much
+thanks a lot
+you are welcome
+see you later
+see you soon
+see you tomorrow
+talk to you later
+let me know
+let me know if you need anything
+let me know what you think
+please let me know
+i will call you
+i will call you later
+i will send you
+i will send it to you
+i will be there
+i will be there in
+i am on my way
+i am at home
+i am at work
+i am busy right now
+can you send me
+can you call me
+can you help me
+could you please
+would you like to
+do you want to
+do you have time
+what do you think
+what time is it
+what time is the meeting
+where are you
+when will you
+when are you coming
+i do not know
+i don't know
+i think so
+i hope so
+i hope you are well
+i hope you are doing well
+have a nice day
+have a good day
+have a great weekend
+happy birthday
+congratulations on your
+best wishes
+best regards
+kind regards
+thank you for your help
+thank you for your time
+thanks for your message
+sorry for the late reply
+sorry for the delay
+no problem
+no worries
+of course
+on my way
+in the morning
+in the evening
+at the moment
+as soon as possible
+for example
+by the way
+at the same time
+in the meantime
+on the other hand
+in addition to
+as well as
+i would like to
+i want to
+i need to
+we need to
+you need to
+it is a
+it was a
+this is a
+this is the
+that is a
+there is a
+there are many
+one of the
+some of the
+all of the
+most of the
+the end of the
+in front of the
+the rest of the
+the first time
+the next day
+next week
+last week
+this week
+this weekend
+on monday
+on friday
+tomorrow morning

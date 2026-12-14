@@ -7,7 +7,8 @@ import java.util.List;
 /** صفوف المفاتيح لكل لغة، وما يظهر عند الضغط المطوّل على كل حرف. */
 final class Layouts {
     static final int SHIFT = -1, DEL = -2, ENTER = -3, SYM = -4, LANG = -5, SPACE = -6,
-            ABC = -7, MORE = -8, EMOJI = -9, SWITCH = -20, PREV = -10, NEXT = -11, CLEAR = -12, CAT = -13;
+            ABC = -7, MORE = -8, EMOJI = -9, SWITCH = -20, PREV = -10, NEXT = -11, CLEAR = -12, CAT = -13,
+            HOST = -21; // خانة فارغة تستضيف الحرف المنقول
 
     static final class Key {
         final String label;   // ما يُرسم
@@ -19,7 +20,8 @@ final class Layouts {
         final RectF r = new RectF();
         long releasedAt;      // لتلاشي الوهج بعد الرفع
         boolean down;
-        boolean split;        // مفتاح النقطة: نصفه العلوي نقطة، والسفلي يُخفي اللوحة
+        boolean split;        // (قديم) مفتاح النقطة المقسوم
+        boolean slot;         // خانة يُنقل إليها الحرف: الحروف الثلاثة الصفوف، والخانة الفارغة
         float fromDx, fromDy; // انزلاق الحرف إلى مكانه الجديد بعد التبديل
         long movedAt;
 
@@ -32,6 +34,9 @@ final class Layouts {
     static Key k(String s) { return new Key(s, s, 0, 1f); }
     static Key k(String s, String... alts) { Key x = new Key(s, s, 0, 1f); x.alts = alts; return x; }
     static Key f(String label, int code, float w) { return new Key(label, null, code, w); }
+
+    /** الخانة الفارغة (مكان النقطة سابقًا): لا تكتب شيئًا، ويُنقل إليها الحرف ثم يُنقل منها. */
+    static Key host(float w) { return new Key("", null, HOST, w); }
 
     /**
      * ترتيب لوحة ويندوز العربية (Arabic 101): ض…د في الصف الأول، وش…ط في الثاني، و«لا» زر مستقل،
@@ -79,18 +84,14 @@ final class Layouts {
         c.add(f("", DEL, 1f));
         rows.add(c);
         List<Key> s = new ArrayList<>();
-        // زر تبديل اللوحة في موضع كرة أندرويد، وزر اللغة بعد المسافة
-        s.add(f("?123", SYM, 1.5f));
-        s.add(f("", SWITCH, 1f));
-        // زر اللغة يمين المسافة قريبًا من الوسط، فيبعد عن كرة أندرويد يسارًا وعن سهم الإخفاء يمينًا
-        s.add(k("،", "؛", "؟", "!", ",", ":", "\""));
-        s.add(f("العربية", SPACE, 4f));
+        // الركن الأيسر: تبديل اللوحات المثبتة (يوافق زر هونور تحته)، ثم الرموز، ثم الفاصلة وعليها النقطة
+        s.add(f("", SWITCH, 1.5f));
+        s.add(f("#؟", SYM, 1f));
+        s.add(k("،", ".", "؛", "؟", "!", ",", ":", "\""));
+        s.add(f("العربية", SPACE, 3.25f));
         s.add(f("", LANG, 1.5f));
-        Key dot = k(".", "؟", "!", "…", ":", "'", "\"", "-");
-        s.add(new Key(dot.label, dot.text, 0, 1.5f));
-        s.get(s.size() - 1).alts = dot.alts;
-        s.get(s.size() - 1).split = true;
-        s.add(f("", ENTER, 1.5f));
+        s.add(host(1.25f));
+        s.add(f("", ENTER, 2.5f));
         rows.add(s);
         return rows;
     }
@@ -180,12 +181,19 @@ final class Layouts {
 
     static List<List<Key>> arabic(String id) {
         String[][] p = arPreset(id);
-        return withLayoutKey(p == null ? arabic() : fromPreset(arabic(), p, true), "ل");
+        return slots(withLayoutKey(p == null ? arabic() : fromPreset(arabic(), p, true), "ل"));
     }
 
     static List<List<Key>> english(String id) {
         String[][] p = enPreset(id);
-        return withLayoutKey(p == null ? english() : fromPreset(english(), p, false), "k");
+        return slots(withLayoutKey(p == null ? english() : fromPreset(english(), p, false), "k"));
+    }
+
+    /** يعلّم الخانات التي يتبادل فيها النقل: حروف الصفوف الثلاثة، والخانة الفارغة. */
+    private static List<List<Key>> slots(List<List<Key>> rows) {
+        for (int i = 0; i < rows.size(); i++)
+            for (Key x : rows.get(i)) if ((i < 3 && x.isLetter()) || x.code == HOST) x.slot = true;
+        return rows;
     }
 
     /** علامة تشكيل مفردة تُعرض على تطويل حتى تظهر. */
@@ -233,15 +241,13 @@ final class Layouts {
         c.add(f("", DEL, 1.5f));
         rows.add(c);
         List<Key> s = new ArrayList<>();
-        s.add(f("?123", SYM, 1.5f));
-        s.add(f("", SWITCH, 1f)); // تبديل لوحة المفاتيح تحت كرة أندرويد تمامًا
-        s.add(f("English", SPACE, 3f));
-        s.add(f("", LANG, 1.5f));
-        Key dot = k(".", ",", "?", "!", "'", "\"", ":", ";", "-");
-        s.add(new Key(dot.label, dot.text, 0, 1.5f));
-        s.get(s.size() - 1).alts = dot.alts;
-        s.get(s.size() - 1).split = true;
-        s.add(f("", ENTER, 1.5f));
+        s.add(f("", SWITCH, 1.25f));
+        s.add(f("#?", SYM, 1f));
+        s.add(k(",", ".", "?", "!", "'", "\"", ":", ";", "-"));
+        s.add(f("English", SPACE, 2.5f));
+        s.add(f("", LANG, 1.25f));
+        s.add(host(1f));
+        s.add(f("", ENTER, 2f));
         rows.add(s);
         return rows;
     }
@@ -270,12 +276,13 @@ final class Layouts {
         c.add(f("", DEL, 1.5f));
         rows.add(c);
         List<Key> s = new ArrayList<>();
-        s.add(f(arabic ? "أبج" : "ABC", ABC, 1.5f));
+        s.add(f("", SWITCH, 1.25f));
+        s.add(f(arabic ? "أبج" : "ABC", ABC, 1.25f));
         s.add(k(arabic ? "،" : ",", "<", ">", "_"));
-        s.add(f(arabic ? "العربية" : "English", SPACE, 3.5f));
-        s.add(f("", LANG, 1.5f));
+        s.add(f(arabic ? "العربية" : "English", SPACE, 2.5f));
+        s.add(f("", LANG, 1.25f));
         s.add(k(".", "…", "?", "!"));
-        s.add(f("", ENTER, 1.5f));
+        s.add(f("", ENTER, 1.75f));
         rows.add(s);
         return rows;
     }

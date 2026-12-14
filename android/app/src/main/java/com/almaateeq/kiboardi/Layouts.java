@@ -75,7 +75,7 @@ final class Layouts {
         // وحُذف حرف ى من مكانه (يبقى في الضغط المطوّل على ي)
         List<Key> c = new ArrayList<>();
         c.add(f("~{ }", SHAPES, 1f));
-        c.get(0).alts = new String[]{".com"};
+        c.add(new Key("@.com", "@.com", 0, 1f)); // يكتب ‎@.com‎ دفعة واحدة
         c.add(k("ظ", "؟"));
         c.add(k("ط", "\""));
         c.add(k("ذ", "\u0651"));
@@ -201,7 +201,7 @@ final class Layouts {
         return rows;
     }
 
-    /** صفحة الأشكال: الرموز التي حدّدها المستخدم من صورتيه، ومعها ‎.com‎. */
+    /** صفحة الأشكال: الرموز التي حدّدها المستخدم من صورتيه، ومعها ‎@.com‎. */
     static List<List<Key>> shapes(boolean arabic) {
         List<List<Key>> rows = new ArrayList<>();
         String[][] r = {
@@ -221,9 +221,7 @@ final class Layouts {
         s.add(k("؟", "?"));
         s.add(f(arabic ? "العربية" : "English", SPACE, 2.5f));
         s.add(k("."));
-        Key com = new Key(".com", ".com", 0, 1.5f);
-        com.alts = new String[]{".net", ".org", ".sa", ".kw"};
-        s.add(com);
+        s.add(new Key("@.com", "@.com", 0, 1.5f));
         s.add(f("", ENTER, 1.75f));
         rows.add(s);
         return rows;

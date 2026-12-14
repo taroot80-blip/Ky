@@ -194,7 +194,29 @@ public final class FloatService extends Service {
         h.postDelayed(singleTap, 330);
     }
 
+    /** هل كيبوردي مفعّلة في إعدادات لوحات المفاتيح في أندرويد؟ */
+    private boolean imeEnabled() {
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm == null) return true;
+            for (android.view.inputmethod.InputMethodInfo i : imm.getEnabledInputMethodList())
+                if (getPackageName().equals(i.getPackageName())) return true;
+            return false;
+        } catch (Exception e) { return true; }
+    }
+
     private void openPicker() {
+        // كيبوردي مطفأة (مثلًا بعد إعادة التثبيت): تُفتح صفحة تفعيل لوحات المفاتيح مباشرة
+        if (!imeEnabled()) {
+            Intent s = new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            try {
+                startActivity(s);
+                android.widget.Toast.makeText(this, "فعّل «كيبوردي» من هنا، ثم اضغط النتوء مرة أخرى", android.widget.Toast.LENGTH_LONG).show();
+            } catch (Exception ignored) {}
+            return;
+        }
         // الرجوع المباشر إلى كيبوردي؛ وإلا يُفتح تطبيق كيبوردي وتظهر فيه قائمة اختيار اللوحة
         // بعد الانتقال تُظهر كيبوردي نفسها فورًا في الحقل المفتوح، ولو كانت اللوحة مخفية
         Prefs.of(this).edit().putLong(KiboardService.SHOW_REQ, System.currentTimeMillis()).apply();

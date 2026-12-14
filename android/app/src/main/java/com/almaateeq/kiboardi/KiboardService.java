@@ -736,7 +736,7 @@ public final class KiboardService extends InputMethodService {
 
     /** بعد الانصراف عن السبورة يظهر إعلان في البقعة نفسها، ويُغلق بزر ✕ أو وحده بعد ثوانٍ. */
     private void showBoardAd(android.graphics.RectF r) {
-        if (!Flavor.ADS || !Unlock.showAds(this) || inputRoot == null || adLayer != null) return;
+        if (!Flavor.ADS || !BuildConfig.BOARD_AD || !Unlock.showAds(this) || inputRoot == null || adLayer != null) return;
         if (r.width() < 50 || r.height() < 50) return;
         long now = SystemClock.uptimeMillis();
         if (lastBoardAd != 0 && now - lastBoardAd < BOARD_AD_GAP) return;

@@ -11,10 +11,12 @@ android {
         applicationId 'com.almaateeq.kiboardi'
         minSdk 26
         targetSdk 36
-        versionCode 37
-        versionName '3.3.7'
+        versionCode 38
+        versionName '3.3.8'
         // صوت Google الدقيق: الرمز يُحقن من أسرار المستودع في النسخة الشخصية فقط
         buildConfigField 'String', 'CLOUD_TOKEN', '""'
+        // إعلان السبورة: في ملف لايت المثبَّت مباشرة فقط. ملف Google Play (aab) يُبنى بـ -PnoBoardAd فيخلو منه
+        buildConfigField 'boolean', 'BOARD_AD', project.hasProperty('noBoardAd') ? 'false' : 'true'
     }
     // التوقيع: المجانية دائمًا بمفتاح التثبيت المباشر فتُحدَّث فوق نفسها؛
     // ونسخة البيع بمفتاح الرفع من أسرار المستودع إن وُجد

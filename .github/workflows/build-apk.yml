@@ -25,17 +25,19 @@ jobs:
         run: |
           mkdir -p ../out
           # ملف مفتاح الرفع في المستودع محمي بكلمة سر؛ وكلمة السر وحدها في أسرار المستودع (KS_PASSWORD)
-          if [ -n "$KS_PASSWORD" ]; then
-            gradle :app:assembleFreeRelease :app:assemblePlayRelease :app:bundlePlayRelease :app:assembleAdsRelease :app:bundleAdsRelease --no-daemon
-            cp app/build/outputs/bundle/playRelease/app-play-release.aab ../out/kiboardi-play.aab
-            cp app/build/outputs/bundle/adsRelease/app-ads-release.aab ../out/kiboardi-ads.aab
-          else
-            unset KS_PASSWORD
-            gradle :app:assembleFreeRelease :app:assemblePlayRelease :app:assembleAdsRelease --no-daemon
-          fi
+          # الملفات المثبَّتة مباشرة (apk): لايت فيها إعلان السبورة
+          if [ -z "$KS_PASSWORD" ]; then unset KS_PASSWORD; fi
+          gradle :app:assembleFreeRelease :app:assemblePlayRelease :app:assembleAdsRelease --no-daemon
           cp app/build/outputs/apk/free/release/app-free-release.apk ../out/kiboardi.apk
           cp app/build/outputs/apk/play/release/app-play-release.apk ../out/kiboardi-play.apk
           cp app/build/outputs/apk/ads/release/app-ads-release.apk ../out/kiboardi-ads.apk
+          # ملفات Google Play (aab): تُبنى بلا إعلان السبورة، والإعلانات في شاشة الإعدادات فقط
+          # ملف مفتاح الرفع في المستودع محمي بكلمة سر؛ وكلمة السر وحدها في أسرار المستودع (KS_PASSWORD)
+          if [ -n "$KS_PASSWORD" ]; then
+            gradle :app:bundlePlayRelease :app:bundleAdsRelease -PnoBoardAd --no-daemon
+            cp app/build/outputs/bundle/playRelease/app-play-release.aab ../out/kiboardi-play.aab
+            cp app/build/outputs/bundle/adsRelease/app-ads-release.aab ../out/kiboardi-ads.aab
+          fi
           ls -la ../out
       - uses: actions/upload-artifact@v4
         with: { name: kiboardi-apk, path: out/ }

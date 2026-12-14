@@ -8,13 +8,14 @@ import java.util.List;
 final class Layouts {
     static final int SHIFT = -1, DEL = -2, ENTER = -3, SYM = -4, LANG = -5, SPACE = -6,
             ABC = -7, MORE = -8, EMOJI = -9, SWITCH = -20, PREV = -10, NEXT = -11, CLEAR = -12, CAT = -13,
-            HOST = -21; // خانة فارغة تستضيف الحرف المنقول
+            HOST = -21, // خانة فارغة تستضيف الحرف المنقول
+            SHAPES = -22; // زر الأشكال: يفتح صفحة الرموز التي اختارها المستخدم
 
     static final class Key {
         final String label;   // ما يُرسم
         final String text;    // ما يُكتب (null للمفاتيح الوظيفية)
         final int code;
-        final float w;        // العرض بوحدة المفتاح
+        float w;              // العرض بوحدة المفتاح (يتغير حين ينتقل الزر إلى خانة بعرض آخر)
         String[] alts;
         int arg;              // رقم الفئة في لوحة الوجوه
         final RectF r = new RectF();
@@ -70,7 +71,11 @@ final class Layouts {
         b.add(k("م", "/"));
         b.add(k("ك", ":", "گ", "ک"));
         rows.add(b);
+        // الصف الثالث: زر الأشكال في أقصى اليسار، ثم الحروف مزاحة خانة إلى اليمين،
+        // وحُذف حرف ى من مكانه (يبقى في الضغط المطوّل على ي)
         List<Key> c = new ArrayList<>();
+        c.add(f("~{ }", SHAPES, 1f));
+        c.get(0).alts = new String[]{".com"};
         c.add(k("ظ", "؟"));
         c.add(k("ط", "\""));
         c.add(k("ذ", "\u0651"));
@@ -80,7 +85,6 @@ final class Layouts {
         c.add(k("و", ",", "ؤ"));
         c.add(k("ث", "\u064F"));
         c.add(k("ة", "’", "ه", "ء"));
-        c.add(k("ى", "آ", "ئ", "ي"));
         c.add(f("", DEL, 1f));
         rows.add(c);
         List<Key> s = new ArrayList<>();
@@ -189,10 +193,39 @@ final class Layouts {
         return slots(withLayoutKey(p == null ? english() : fromPreset(english(), p, false), "k"));
     }
 
-    /** يعلّم الخانات التي يتبادل فيها النقل: حروف الصفوف الثلاثة، والخانة الفارغة. */
+    /** يعلّم الخانات التي يتبادل فيها النقل: حروف الصفوف الثلاثة، والخانة الفارغة، وزر الأشكال، وزرا المسح والإدخال. */
     private static List<List<Key>> slots(List<List<Key>> rows) {
         for (int i = 0; i < rows.size(); i++)
-            for (Key x : rows.get(i)) if ((i < 3 && x.isLetter()) || x.code == HOST) x.slot = true;
+            for (Key x : rows.get(i))
+                if ((i < 3 && x.isLetter()) || x.code == HOST || x.code == SHAPES || x.code == DEL || x.code == ENTER) x.slot = true;
+        return rows;
+    }
+
+    /** صفحة الأشكال: الرموز التي حدّدها المستخدم من صورتيه، ومعها ‎.com‎. */
+    static List<List<Key>> shapes(boolean arabic) {
+        List<List<Key>> rows = new ArrayList<>();
+        String[][] r = {
+                {"@", "#", "$", "%", "&", "*", "-", "+", "(", ")"},
+                {"~", "`", "|", "÷", "×", "{", "}", "[", "]", "="},
+                {"^", "_", "\\", "<", ">", "!", "\"", "'", ":", ";"}};
+        for (int i = 0; i < 3; i++) {
+            List<Key> row = new ArrayList<>();
+            for (String x : r[i]) row.add(k(x));
+            if (i == 2) row.add(f("", DEL, 1.5f));
+            rows.add(row);
+        }
+        List<Key> s = new ArrayList<>();
+        s.add(f("", SWITCH, 1.25f));
+        s.add(f(arabic ? "أبج" : "ABC", ABC, 1.25f));
+        s.add(k("/"));
+        s.add(k("؟", "?"));
+        s.add(f(arabic ? "العربية" : "English", SPACE, 2.5f));
+        s.add(k("."));
+        Key com = new Key(".com", ".com", 0, 1.5f);
+        com.alts = new String[]{".net", ".org", ".sa", ".kw"};
+        s.add(com);
+        s.add(f("", ENTER, 1.75f));
+        rows.add(s);
         return rows;
     }
 

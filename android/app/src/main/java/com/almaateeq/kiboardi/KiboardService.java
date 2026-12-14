@@ -153,6 +153,7 @@ public final class KiboardService extends InputMethodService {
         view.tall = Prefs.get(this, Prefs.TALL);
         view.scale = Prefs.of(this).getFloat("scale", 1f);
         view.symbols = false;
+        view.shapes = false;
         view.moreSymbols = false;
         view.mode = KeyboardView.MODE_KEYS;
         view.setTheme(Theme.current(this));
@@ -212,11 +213,12 @@ public final class KiboardService extends InputMethodService {
         switch (k.code) {
             case Layouts.SPACE: space(ic); return;
             case Layouts.ENTER: enter(ic); return;
-            case Layouts.SYM: view.symbols = true; view.moreSymbols = false; view.rebuild(); return;
+            case Layouts.SYM: view.symbols = true; view.shapes = false; view.moreSymbols = false; view.rebuild(); return;
+            case Layouts.SHAPES: view.symbols = true; view.shapes = true; view.moreSymbols = false; view.rebuild(); return;
             case Layouts.MORE: view.moreSymbols = !view.moreSymbols; view.rebuild(); return;
             case Layouts.ABC:
                 if (view.mode == KeyboardView.MODE_HAND) { view.symbols = false; closeHand(); return; }
-                view.symbols = false; view.moreSymbols = false; view.mode = KeyboardView.MODE_KEYS; view.rebuild();
+                view.symbols = false; view.shapes = false; view.moreSymbols = false; view.mode = KeyboardView.MODE_KEYS; view.rebuild();
                 refreshSuggestions();
                 return;
             case Layouts.LANG:
@@ -250,7 +252,7 @@ public final class KiboardService extends InputMethodService {
         autoSpaced = false;
         if (view.shift == 1) { view.shift = 0; view.invalidate(); }
         if (punct) updateShift();
-        if (view.symbols && view.mode == KeyboardView.MODE_KEYS && !view.numericOnly && "'".equals(text)) {
+        if (view.symbols && !view.shapes && view.mode == KeyboardView.MODE_KEYS && !view.numericOnly && "'".equals(text)) {
             view.symbols = false; view.rebuild();
         }
     }
@@ -272,7 +274,7 @@ public final class KiboardService extends InputMethodService {
         ic.commitText(" ", 1);
         lastSpaceAt = now;
         autoSpaced = false;
-        if (view.symbols && !view.numericOnly) { view.symbols = false; view.rebuild(); }
+        if (view.symbols && !view.numericOnly) { view.symbols = false; view.shapes = false; view.rebuild(); }
         updateShift();
     }
 
@@ -307,6 +309,16 @@ public final class KiboardService extends InputMethodService {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
         }
         if (view.shift == 0) updateShift();
+    }
+
+    /** لا شيء قبل المؤشر ولا تحديد: الضغط المطوّل على المسح يبدأ نقل الزر بدل المسح. */
+    boolean nothingToDelete() {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return true;
+        CharSequence sel = ic.getSelectedText(0);
+        if (sel != null && sel.length() > 0) return false;
+        CharSequence b = ic.getTextBeforeCursor(1, 0);
+        return b == null || b.length() == 0;
     }
 
     void moveCursor(int dir) {
@@ -609,7 +621,7 @@ public final class KiboardService extends InputMethodService {
             case KeyboardView.T_HAND:
                 if (view.mode == KeyboardView.MODE_HAND) { closeHand(); return; }
                 if (view.listening) stopListening();
-                view.symbols = false;
+                view.symbols = false; view.shapes = false;
                 view.clearInk();
                 view.setSuggestions(Collections.emptyList());
                 view.openMode(KeyboardView.MODE_HAND);

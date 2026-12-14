@@ -406,7 +406,7 @@ public final class MainActivity extends Activity {
         TextView resetOrder = button("أعد ترتيب الحروف والأزرار إلى أصله", 0xFF3D2C1B, CREAM);
         resetOrder.setOnClickListener(v -> {
             android.content.SharedPreferences.Editor ed = Prefs.of(this).edit();
-            for (String k : Prefs.of(this).getAll().keySet()) if (k.startsWith("order_")) ed.remove(k);
+            for (String k : Prefs.of(this).getAll().keySet()) if (k.startsWith("order_") || k.startsWith("plan_order_")) ed.remove(k);
             ed.remove("tools_order").apply();
             Toast.makeText(this, "عاد ترتيب الحروف والأزرار إلى أصله", Toast.LENGTH_SHORT).show();
         });

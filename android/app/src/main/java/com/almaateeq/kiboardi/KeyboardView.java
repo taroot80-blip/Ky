@@ -74,6 +74,7 @@ final class KeyboardView extends View {
 
     // الحالة
     int mode = MODE_KEYS;
+    boolean shapes; // صفحة الأشكال (مع symbols)
     boolean arabic = true, symbols, moreSymbols, tall, listening, numericOnly, folded, menuOpen;
     /** الصف فوق الحروف: 0 بلا، 1 الحركات، 2 الهمزات. وصف الأرقام ثابت تحته دائمًا. */
     int extra = 1;
@@ -168,13 +169,14 @@ final class KeyboardView extends View {
         if (mode == MODE_EMOJI) rows = emojiRows();
         else if (mode == MODE_CLIPS) rows = clipRows();
         else if (mode == MODE_HAND) rows = handRows();
+        else if (symbols && shapes && !numericOnly) rows = Layouts.shapes(arabic);
         else if (symbols || numericOnly) rows = Layouts.symbols(moreSymbols, arabic);
         else {
             android.content.SharedPreferences sp = Prefs.of(getContext());
             layoutAr = sp.getString("layout_ar", "iphone");
             layoutEn = sp.getString("layout_en", "qwerty");
             rows = arabic ? Layouts.arabic(layoutAr) : Layouts.english(layoutEn);
-            applySavedOrder();
+            if (!applySavedPlan()) applySavedOrder();
         }
         loadToolOrder();
         moveSrc = null; tapKey = null;
@@ -1393,12 +1395,18 @@ final class KeyboardView extends View {
     private void startMove(Ptr p) {
         Key k = p.key;
         if (!movable(k) || !stillHolding(p)) return;
+        if (k.code == Layouts.DEL) {
+            if (!svc.nothingToDelete()) return;
+            if (p.repeatRun != null) h.removeCallbacks(p.repeatRun);
+        }
         p.longFired = true;
         p.alts = null;
         if (popupOwner == p) popupOwner = null;
         moveSrc = k; tapKey = null; tapCount = 0;
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-        flash("اضغط 3 مرات على الحرف الذي تريد مكانه، أو المس «" + k.label + "» للإلغاء");
+        String nm = k.code == Layouts.DEL ? "المسح" : k.code == Layouts.ENTER ? "الإدخال" : k.code == Layouts.SHAPES ? "الأشكال" : k.label;
+        flash(wide(k) ? "اضغط 3 مرات على الحرف، فينتقل هو وجاره إلى مكان «" + nm + "»، أو المسه للإلغاء"
+                : "اضغط 3 مرات على الحرف الذي تريد مكانه، أو المس «" + nm + "» للإلغاء");
         invalidate();
     }
 
@@ -1423,16 +1431,19 @@ final class KeyboardView extends View {
         if (t == null) return;
         if (t == moveSrc || !target(t)) { moveSrc = null; tapKey = null; flash("أُلغي النقل"); return; }
         boolean host = t.code == Layouts.HOST;
-        String name = host ? "الخانة الفارغة" : "«" + t.label + "»";
+        String name = host ? "الخانة الفارغة" : "«" + keyName(t) + "»";
         boolean done = thirdTap(t == tapKey);
         tapKey = t;
         if (!done) { flash(name + "  " + tapCount + " من 3"); return; }
         Key a = moveSrc;
         moveSrc = null; tapKey = null;
-        swapKeys(a, t);
+        Key pair = swapKeys(a, t);
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-        flash(host ? "نُقل «" + a.label + "» إلى الخانة الفارغة، وصار مكانه فارغًا"
-                : "تبادل «" + a.label + "» و«" + t.label + "» مكانيهما");
+        if (pair != null) {
+            Key w = wide(a) ? a : t, l = w == a ? t : a;
+            flash("انتقل «" + l.label + "» و«" + pair.label + "» معًا إلى مكان «" + keyName(w) + "»");
+        } else flash(host ? "نُقل «" + keyName(a) + "» إلى الخانة الفارغة، وصار مكانه فارغًا"
+                : "تبادل «" + keyName(a) + "» و«" + keyName(t) + "» مكانيهما");
     }
 
     private void toolTap(int t) {
@@ -1459,20 +1470,78 @@ final class KeyboardView extends View {
         invalidate();
     }
 
-    private void swapKeys(Key a, Key b) {
-        int ra = rowOf(a), rb = rowOf(b);
-        if (ra < 0 || rb < 0) return;
-        float ax = a.r.left, ay = a.r.top, bx = b.r.left, by = b.r.top;
-        List<Key> la = rows.get(ra), lb = rows.get(rb);
-        int ia = la.indexOf(a), ib = lb.indexOf(b);
-        la.set(ia, b);
-        lb.set(ib, a);
+    private static boolean wide(Key k) { return k.code == Layouts.DEL || k.code == Layouts.ENTER; }
+
+    private static String keyName(Key k) {
+        switch (k.code) {
+            case Layouts.DEL: return "المسح";
+            case Layouts.ENTER: return "الإدخال";
+            case Layouts.SHAPES: return "الأشكال";
+            case Layouts.HOST: return "الخانة الفارغة";
+            default: return k.label;
+        }
+    }
+
+    /** جار الحرف الذي ينتقل معه إلى مكان زر عريض: الذي على يساره، وإلا الذي على يمينه. */
+    private Key partner(Key l) {
+        int rl = rowOf(l);
+        if (rl < 0) return null;
+        List<Key> r = rows.get(rl);
+        int i = r.indexOf(l);
+        for (int j : new int[]{i - 1, i + 1}) {
+            if (j < 0 || j >= r.size()) continue;
+            Key c = r.get(j);
+            if (c.slot && c.isLetter()) return c;
+        }
+        return null;
+    }
+
+    /**
+     * يبادل زرين، وكل خانة تحتفظ بعرضها. زر المسح أو الإدخال يتبادل مع حرفين معًا:
+     * الحرف المختار وجاره. يعيد الجار إن انتقل حرفان.
+     */
+    private Key swapKeys(Key a, Key b) {
+        if (rowOf(a) < 0 || rowOf(b) < 0) return null;
+        java.util.Map<Key, float[]> old = new java.util.HashMap<>();
+        for (List<Key> r : rows) for (Key k : r) old.put(k, new float[]{k.r.left, k.r.top});
+        Key w = wide(a) && !wide(b) ? a : wide(b) && !wide(a) ? b : null;
+        Key l = w == null ? null : (w == a ? b : a);
+        Key pr = l != null && l.isLetter() ? partner(l) : null;
+        if (pr == null) {
+            int ra = rowOf(a), rb = rowOf(b);
+            List<Key> la = rows.get(ra), lb = rows.get(rb);
+            int ia = la.indexOf(a), ib = lb.indexOf(b);
+            la.set(ia, b);
+            lb.set(ib, a);
+            float t = a.w; a.w = b.w; b.w = t;
+        } else {
+            List<Key> lr = rows.get(rowOf(l));
+            int il = lr.indexOf(l), ip = lr.indexOf(pr);
+            Key first = il < ip ? l : pr, second = il < ip ? pr : l;
+            float half = Math.max(1f, w.w / 2f), sum = first.w + second.w;
+            List<List<Key>> out = new ArrayList<>();
+            for (List<Key> r : rows) {
+                List<Key> n = new ArrayList<>();
+                for (Key k : r) {
+                    if (k == w) { n.add(first); n.add(second); }
+                    else if (k == first) n.add(w);
+                    else if (k != second) n.add(k);
+                }
+                out.add(n);
+            }
+            for (int i = 0; i < rows.size(); i++) { rows.get(i).clear(); rows.get(i).addAll(out.get(i)); }
+            first.w = half; second.w = half; w.w = sum;
+        }
         layoutAll();
         long now = SystemClock.uptimeMillis();
-        a.fromDx = ax - a.r.left; a.fromDy = ay - a.r.top; a.movedAt = now;
-        b.fromDx = bx - b.r.left; b.fromDy = by - b.r.top; b.movedAt = now;
+        for (List<Key> r : rows) for (Key k : r) {
+            float[] o = old.get(k);
+            if (o == null || Math.abs(o[0] - k.r.left) + Math.abs(o[1] - k.r.top) < 0.5f) continue;
+            k.fromDx = o[0] - k.r.left; k.fromDy = o[1] - k.r.top; k.movedAt = now;
+        }
         saveOrder();
         invalidate();
+        return pr;
     }
 
     private String orderKey() { return arabic ? "order_ar_" + layoutAr : "order_en_" + layoutEn; }
@@ -1485,12 +1554,63 @@ final class KeyboardView extends View {
         return out;
     }
 
-    private static String slotLabel(Key k) { return k.code == Layouts.HOST ? HOST_MARK : k.label; }
+    private static String slotLabel(Key k) {
+        if (k.code == Layouts.HOST) return HOST_MARK;
+        return k.code != 0 ? "\u0006" + k.code : k.label;
+    }
 
+    /** هوية كل زر في الصف لحفظ الترتيب: الخانات باسمها، والأزرار الثابتة برمزها واسمها. */
+    private static String planId(Key k) { return k.slot ? slotLabel(k) : "\u0005" + k.code + ":" + k.label; }
+
+    /** يحفظ الصفوف كلها بترتيبها وعرض كل خانة، فيبقى انتقال المسح والإدخال مع الحرفين. */
     private void saveOrder() {
         StringBuilder b = new StringBuilder();
-        for (Key k : letterSlots()) b.append(b.length() > 0 ? "\u0001" : "").append(slotLabel(k));
-        Prefs.of(getContext()).edit().putString(orderKey(), b.toString()).apply();
+        for (int i = 0; i < rows.size(); i++) {
+            if (i > 0) b.append('\u0003');
+            List<Key> r = rows.get(i);
+            for (int j = 0; j < r.size(); j++) {
+                if (j > 0) b.append('\u0001');
+                b.append(planId(r.get(j))).append('\u0004').append(r.get(j).w);
+            }
+        }
+        Prefs.of(getContext()).edit().putString("plan_" + orderKey(), b.toString()).remove(orderKey()).apply();
+    }
+
+    private boolean applySavedPlan() {
+        String saved = Prefs.of(getContext()).getString("plan_" + orderKey(), null);
+        if (saved == null || saved.isEmpty()) return false;
+        java.util.Map<String, Key> byId = new java.util.HashMap<>();
+        int total = 0;
+        for (List<Key> r : rows) for (Key k : r) { if (byId.put(planId(k), k) != null) return false; total++; }
+        String[] rs = saved.split("\u0003", -1);
+        if (rs.length != rows.size()) return false;
+        List<List<Key>> out = new ArrayList<>();
+        List<float[]> widths = new ArrayList<>();
+        java.util.Set<Key> used = new java.util.HashSet<>();
+        try {
+            for (String rowS : rs) {
+                List<Key> n = new ArrayList<>();
+                if (!rowS.isEmpty()) for (String tok : rowS.split("\u0001")) {
+                    int c = tok.lastIndexOf('\u0004');
+                    if (c < 0) return false;
+                    Key k = byId.get(tok.substring(0, c));
+                    if (k == null || !used.add(k)) return false;
+                    widths.add(new float[]{Float.parseFloat(tok.substring(c + 1))});
+                    n.add(k);
+                }
+                out.add(n);
+            }
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        if (used.size() != total) return false;
+        int wi = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            rows.get(i).clear();
+            rows.get(i).addAll(out.get(i));
+            for (Key k : rows.get(i)) k.w = widths.get(wi++)[0];
+        }
+        return true;
     }
 
     /** يعيد ترتيب الحروف كما حفظها المستخدم لهذا النمط، إن طابقت حروفه حروف النمط. */
@@ -1498,7 +1618,8 @@ final class KeyboardView extends View {
         String saved = Prefs.of(getContext()).getString(orderKey(), null);
         if (saved == null || saved.isEmpty()) return;
         String[] labels = saved.split("\u0001");
-        List<Key> slots = letterSlots();
+        List<Key> slots = new ArrayList<>();
+        for (Key k : letterSlots()) if (k.isLetter() || k.code == Layouts.HOST) slots.add(k);
         // ترتيب محفوظ قبل الخانة الفارغة: الخانة تبقى في مكانها آخر الخانات
         if (labels.length == slots.size() - 1 && !saved.contains(HOST_MARK)) {
             labels = java.util.Arrays.copyOf(labels, labels.length + 1);
@@ -1510,7 +1631,10 @@ final class KeyboardView extends View {
         for (String l : labels) if (!byLabel.containsKey(l)) return;
         int n = 0;
         for (List<Key> r : rows)
-            for (int j = 0; j < r.size(); j++) if (r.get(j).slot) r.set(j, byLabel.get(labels[n++]));
+            for (int j = 0; j < r.size(); j++) {
+                Key k = r.get(j);
+                if (k.slot && (k.isLetter() || k.code == Layouts.HOST)) r.set(j, byLabel.get(labels[n++]));
+            }
     }
 
     private void loadToolOrder() {
@@ -1556,6 +1680,11 @@ final class KeyboardView extends View {
                 }
             };
             h.postDelayed(p.repeatRun, 420);
+            // النقل من زر المسح: ضغط مطوّل والحقل فارغ (حتى لا يُخلط بالمسح المتواصل)
+            if (movable(k)) {
+                p.moveRun = () -> startMove(p);
+                h.postDelayed(p.moveRun, MOVE_HOLD);
+            }
             return;
         }
         // زر اللغة وزر الوجوه بلا ضغط مطوّل، فلا تُفتح الإعدادات خطأً؛ للإعدادات زر الترس

@@ -23,9 +23,11 @@ import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodInfo;
@@ -94,7 +96,7 @@ public final class KiboardService extends InputMethodService {
     public View onCreateInputView() {
         view = new KeyboardView(this);
         locked = false;
-        return view;
+        return wrap(view);
     }
 
     @Override
@@ -122,7 +124,7 @@ public final class KiboardService extends InputMethodService {
         super.onStartInputView(info, restarting);
         // انتهت التجربة دون شراء: تظهر بطاقة الشراء مكان الحروف، مع زر للانتقال إلى لوحة أخرى
         if (!Unlock.active(this)) { if (!locked) { locked = true; setInputView(Paywall.keyboardCard(this)); } return; }
-        if (locked) { locked = false; view = new KeyboardView(this); setInputView(view); }
+        if (locked) { locked = false; view = new KeyboardView(this); setInputView(wrap(view)); }
         if (!restarting) FloatService.startIfEnabled(this);
         if (view == null) return;
         long f = Prefs.of(this).getLong("forget", 0);
@@ -169,6 +171,7 @@ public final class KiboardService extends InputMethodService {
     public void onFinishInputView(boolean finishing) {
         super.onFinishInputView(finishing);
         stopListening();
+        hideBoardAd();
         if (speaking) stopSpeak(); // لا تبقى القراءة بعد إغلاق اللوحة
         words.save();
     }
@@ -679,6 +682,7 @@ public final class KiboardService extends InputMethodService {
         String t = (needSpace ? " " : "") + word;
         ic.commitText(t, 1);
         lastHand = t;
+        handWrote = true;
     }
 
     /** لمس بديل في الشريط: يحل محل آخر كلمة كتبتها السبورة. */
@@ -703,11 +707,92 @@ public final class KiboardService extends InputMethodService {
     }
 
     private void closeHand() {
+        android.graphics.RectF br = new android.graphics.RectF(view.boardRect());
+        boolean wrote = handWrote;
+        handWrote = false;
         view.clearInk();
         view.mode = KeyboardView.MODE_KEYS;
         view.rebuild();
         lastHand = null;
         refreshSuggestions();
+        if (wrote) showBoardAd(br);
+    }
+
+    // ———————————————————— إعلان السبورة (لايت فقط) ————————————————————
+
+    private boolean handWrote;
+    private android.widget.FrameLayout inputRoot, adLayer, adBox;
+    private static long lastBoardAd;
+    private static final long BOARD_AD_GAP = 2 * 60_000L; // لا يتكرر أكثر من مرة كل دقيقتين
+    private final Runnable hideAd = this::hideBoardAd;
+
+    private View wrap(KeyboardView v) {
+        hideBoardAd();
+        inputRoot = new android.widget.FrameLayout(this);
+        inputRoot.addView(v, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return inputRoot;
+    }
+
+    /** بعد الانصراف عن السبورة يظهر إعلان في البقعة نفسها، ويُغلق بزر ✕ أو وحده بعد ثوانٍ. */
+    private void showBoardAd(android.graphics.RectF r) {
+        if (!Flavor.ADS || !Unlock.showAds(this) || inputRoot == null || adLayer != null) return;
+        if (r.width() < 50 || r.height() < 50) return;
+        long now = SystemClock.uptimeMillis();
+        if (lastBoardAd != 0 && now - lastBoardAd < BOARD_AD_GAP) return;
+        float d = getResources().getDisplayMetrics().density;
+        android.widget.FrameLayout layer = new android.widget.FrameLayout(this);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xF21A120B);
+        bg.setCornerRadius(14 * d);
+        bg.setStroke((int) (1.5f * d), 0xFFF2B632);
+        layer.setBackground(bg);
+        layer.setClickable(true); // اللمس داخل البقعة لا يصل إلى الحروف تحتها
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        int padTop = (int) (26 * d);
+        android.widget.FrameLayout.LayoutParams blp = new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        blp.topMargin = padTop;
+        layer.addView(box, blp);
+        android.widget.TextView close = new android.widget.TextView(this);
+        close.setText("✕  متابعة الكتابة");
+        close.setTextColor(0xFF1A120B);
+        close.setTextSize(13);
+        close.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable cb = new android.graphics.drawable.GradientDrawable();
+        cb.setColor(0xFFF2B632);
+        cb.setCornerRadius(12 * d);
+        close.setBackground(cb);
+        close.setPadding((int) (10 * d), 0, (int) (10 * d), 0);
+        close.setOnClickListener(x -> hideBoardAd());
+        android.widget.FrameLayout.LayoutParams clp = new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, (int) (24 * d), Gravity.TOP | Gravity.RIGHT);
+        clp.topMargin = (int) (2 * d);
+        clp.rightMargin = (int) (6 * d);
+        layer.addView(close, clp);
+        int wDp = (int) (r.width() / d) - 8, hDp = (int) ((r.height() - padTop) / d) - 4;
+        if (!Ads.board(this, box, wDp, Math.max(50, hDp))) return;
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams((int) r.width(), (int) r.height());
+        lp.leftMargin = (int) r.left;
+        lp.topMargin = (int) r.top;
+        lp.gravity = Gravity.TOP | Gravity.LEFT;
+        inputRoot.addView(layer, lp);
+        adLayer = layer;
+        adBox = box;
+        lastBoardAd = now;
+        layer.setAlpha(0f);
+        layer.animate().alpha(1f).setDuration(220).start();
+        h.removeCallbacks(hideAd);
+        h.postDelayed(hideAd, 12_000);
+    }
+
+    private void hideBoardAd() {
+        h.removeCallbacks(hideAd);
+        if (adLayer == null) return;
+        if (adBox != null) Ads.release(adBox);
+        if (adLayer.getParent() instanceof ViewGroup) ((ViewGroup) adLayer.getParent()).removeView(adLayer);
+        adLayer = null;
+        adBox = null;
     }
 
     /** التراجع والإعادة: Ctrl+Z وCtrl+Shift+Z، وتفهمهما حقول الكتابة في أندرويد والمتصفحات. */

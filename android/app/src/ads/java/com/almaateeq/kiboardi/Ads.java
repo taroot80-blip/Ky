@@ -13,7 +13,7 @@ import com.google.android.ump.ConsentRequestParameters;
 import com.google.android.ump.UserMessagingPlatform;
 
 /**
- * بانر AdMob في شاشة الإعدادات فقط، ولا إعلانات على اللوحة نفسها.
+ * بانر AdMob في شاشة الإعدادات، وإعلان في مكان السبورة بعد الكتابة بخط اليد (لغير المشترين).
  * التصنيف الأقصى G، ونافذة الموافقة (UMP) لمستخدمي أوروبا.
  * معرّفات الاختبار تعمل حتى تُوضع المعرّفات الحقيقية في build.gradle.
  */
@@ -121,6 +121,39 @@ final class Ads {
     static void stop() {
         if (live != null) MAIN.removeCallbacks(live);
         live = null;
+    }
+
+    /**
+     * إعلان في مكان السبورة حين ينصرف المستخدم عنها بعد الكتابة بخط اليد.
+     * لا يُطلب إلا بعد موافقة الإعلانات (تُجمع في شاشة الإعدادات) وما دام المفتاح عن بُعد مفتوحًا.
+     */
+    static boolean board(android.content.Context c, ViewGroup box, int wDp, int hDp) {
+        if (!c.getSharedPreferences("ads_switch", 0).getBoolean("on", true)) return false;
+        try {
+            if (!UserMessagingPlatform.getConsentInformation(c).canRequestAds()) return false;
+            if (!started) {
+                started = true;
+                MobileAds.setRequestConfiguration(new RequestConfiguration.Builder()
+                        .setMaxAdContentRating(RequestConfiguration.MAX_AD_CONTENT_RATING_G).build());
+                final android.content.Context app = c.getApplicationContext();
+                new Thread(() -> MobileAds.initialize(app, s -> {})).start();
+            }
+            AdView v = new AdView(c);
+            v.setAdUnitId(BuildConfig.ADMOB_BANNER);
+            v.setAdSize(AdSize.getInlineAdaptiveBannerAdSize(wDp, hDp));
+            box.addView(v, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER));
+            v.loadAd(new AdRequest.Builder().build());
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    static void release(ViewGroup box) {
+        for (int i = 0; i < box.getChildCount(); i++)
+            if (box.getChildAt(i) instanceof AdView) ((AdView) box.getChildAt(i)).destroy();
+        box.removeAllViews();
     }
 
     private Ads() {}

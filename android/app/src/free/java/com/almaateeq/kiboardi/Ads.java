@@ -9,5 +9,7 @@ final class Ads {
     static void banner(Activity a, ViewGroup box) {}
     static void live(Activity a, ViewGroup box) {}
     static void stop() {}
+    static boolean board(android.content.Context c, ViewGroup box, int wDp, int hDp) { return false; }
+    static void release(ViewGroup box) {}
     private Ads() {}
 }

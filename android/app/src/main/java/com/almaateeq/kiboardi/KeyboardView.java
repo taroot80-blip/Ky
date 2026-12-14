@@ -111,6 +111,7 @@ final class KeyboardView extends View {
     private int pressedDig = -1;
     // سبورة الكتابة اليدوية: كل خط نقاطه (x، y، الزمن)
     private final RectF boardRect = new RectF();
+    RectF boardRect() { return boardRect; }
     final List<List<float[]>> strokes = new ArrayList<>();
     private List<float[]> curStroke;
     private int boardPtr = -1;

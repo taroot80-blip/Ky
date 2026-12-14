@@ -75,7 +75,7 @@ final class Layouts {
         // وحُذف حرف ى من مكانه (يبقى في الضغط المطوّل على ي)
         List<Key> c = new ArrayList<>();
         c.add(f("~{ }", SHAPES, 1f));
-        c.add(new Key("@.com", "@.com", 0, 1f)); // يكتب ‎@.com‎ دفعة واحدة
+        c.add(new Key("@.com", "@.com", 0, 1.5f)); // زر عريض (زر ونصف) يكتب ‎@.com‎ دفعة واحدة
         c.add(k("ظ", "؟"));
         c.add(k("ط", "\""));
         c.add(k("ذ", "\u0651"));

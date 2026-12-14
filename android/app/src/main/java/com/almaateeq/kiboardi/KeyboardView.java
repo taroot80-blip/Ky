@@ -1038,6 +1038,8 @@ final class KeyboardView extends View {
         float size = (letter ? (label.length() > 1 ? 15 : 19) : (emoji ? 19 : 14)) * ts();
         if (k.code == Layouts.CLEAR) size = 14;
         text.setTextSize(size * dp);
+        // النص الطويل (مثل ‎@.com‎ والأشكال) يصغر ليتسع داخل زره ولا يتجاوزه
+        if (!emoji && label.length() > 1) fitText(label, size, r.width() - 10 * dp);
         text.setColor(emoji ? Color.WHITE : (k.code == Layouts.CAT && k.arg == emojiCat ? th.accent : col));
         c.drawText(label, cx, baseline(cy) + (letter && arabic ? 1.5f * dp : 0), text);
         // في العربية يظهر حرف Shift في ويندوز صغيرًا في الزاوية، كما على مفاتيح الحاسوب
@@ -1608,7 +1610,11 @@ final class KeyboardView extends View {
         for (int i = 0; i < rows.size(); i++) {
             rows.get(i).clear();
             rows.get(i).addAll(out.get(i));
-            for (Key k : rows.get(i)) k.w = widths.get(wi++)[0];
+            for (Key k : rows.get(i)) {
+                float base = k.w, w = widths.get(wi++)[0];
+                // زر ‎@.com‎ صار عرضه زرًا ونصفًا؛ الترتيب المحفوظ قبل ذلك يحمل عرضه القديم
+                k.w = ("@.com".equals(k.label) && base > w && w == 1f) ? base : w;
+            }
         }
         return true;
     }

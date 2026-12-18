@@ -72,6 +72,8 @@ android {
 }
 
 dependencies {
+    // تحديثات Google Play من داخل التطبيق (مرن وإجباري)
+    implementation 'com.google.android.play:app-update:2.1.0'
     // الكتابة بخط اليد (السبورة) في كل النسخ
     implementation 'com.google.mlkit:digital-ink-recognition:18.1.0'
     adsImplementation 'com.google.android.gms:play-services-ads:23.6.0'

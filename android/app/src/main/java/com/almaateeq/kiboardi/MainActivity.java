@@ -103,6 +103,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        InAppUpdates.attach(this);
         dp = getResources().getDisplayMetrics().density;
         try {
             bold = Typeface.createFromAsset(getAssets(), "fonts/tajawal-700.ttf");

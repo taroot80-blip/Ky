@@ -19,20 +19,26 @@ jobs:
         working-directory: android
         env:
           KS_PASSWORD: ${{ secrets.KS_PASSWORD }}
+          KS_B64: ${{ secrets.KS_B64 }}
           KS_ALIAS: kiboardi
           KS_FILE: kiboardi-upload.jks
           KIBOARDI_TOKEN: ${{ secrets.KIBOARDI_TOKEN }}
         run: |
           mkdir -p ../out
-          # ملف مفتاح الرفع في المستودع محمي بكلمة سر؛ وكلمة السر وحدها في أسرار المستودع (KS_PASSWORD)
+          # مفتاح الرفع لم يعد في المستودع: يُفكّ من السر KS_B64، وكلمته في السر KS_PASSWORD
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASSWORD" ]; then
+            printf '%s' "$KS_B64" | tr -d ' \r\n' | base64 -d > "$KS_FILE"
+          else
+            echo "::warning::السر KS_B64 أو KS_PASSWORD غير موجود؛ يُوقَّع بمفتاح التثبيت المباشر ولا تُبنى ملفات Google Play"
+            unset KS_PASSWORD
+          fi
+          unset KS_B64
           # الملفات المثبَّتة مباشرة (apk): لايت فيها إعلان السبورة
-          if [ -z "$KS_PASSWORD" ]; then unset KS_PASSWORD; fi
           gradle :app:assembleFreeRelease :app:assemblePlayRelease :app:assembleAdsRelease --no-daemon
           cp app/build/outputs/apk/free/release/app-free-release.apk ../out/kiboardi.apk
           cp app/build/outputs/apk/play/release/app-play-release.apk ../out/kiboardi-play.apk
           cp app/build/outputs/apk/ads/release/app-ads-release.apk ../out/kiboardi-ads.apk
           # ملفات Google Play (aab): تُبنى بلا إعلان السبورة، والإعلانات في شاشة الإعدادات فقط
-          # ملف مفتاح الرفع في المستودع محمي بكلمة سر؛ وكلمة السر وحدها في أسرار المستودع (KS_PASSWORD)
           if [ -n "$KS_PASSWORD" ]; then
             gradle :app:bundlePlayRelease :app:bundleAdsRelease -PnoBoardAd --no-daemon
             cp app/build/outputs/bundle/playRelease/app-play-release.aab ../out/kiboardi-play.aab

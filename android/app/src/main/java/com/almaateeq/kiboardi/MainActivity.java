@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
     static final String EXTRA_FROM_KB = "from_kb";
     /** رقم خانة العبارة المطلوب تبديلها. */
     static final String EXTRA_PHRASE = "phrase";
+    static final String EXTRA_APPS = "apps";
     private boolean fromKb;
     private TextView backBar;
     /** فُتح التطبيق من النتوء: تظهر قائمة اللوحات، وبعد اختيار كيبوردي يعود المستخدم إلى ما كان فيه. */
@@ -135,7 +136,61 @@ public final class MainActivity extends Activity {
         phraseFrom(i);
     }
 
+    /** قائمة تطبيقات الهاتف: المس حتى خمسة، والرقم بجوار كل منها ترتيبه، والأول على الزر. */
+    private void appsDialog() {
+        new Thread(() -> {
+            final java.util.List<String[]> all = Apps.installed(this);
+            runOnUiThread(() -> { if (!isFinishing()) showApps(all); });
+        }).start();
+    }
+
+    private void showApps(java.util.List<String[]> all) {
+        final java.util.List<String> fav = Apps.list(this);
+        final java.util.Set<String> have = new java.util.HashSet<>();
+        for (String[] a : all) have.add(a[0]);
+        fav.retainAll(have); // ما حُذف من الهاتف يخرج من القائمة
+        final int px = (int) (34 * dp), pad = (int) (12 * dp);
+        final java.util.HashMap<String, android.graphics.Bitmap> icons = new java.util.HashMap<>();
+        final android.widget.BaseAdapter ad = new android.widget.BaseAdapter() {
+            @Override public int getCount() { return all.size(); }
+            @Override public Object getItem(int i) { return all.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int i, View old, ViewGroup parent) {
+                TextView t = old instanceof TextView ? (TextView) old : text("", 16, medium, CREAM);
+                String[] a = all.get(i);
+                int n = fav.indexOf(a[0]);
+                t.setText(n < 0 ? a[1] : (n + 1) + "  ✓  " + a[1]);
+                t.setTextColor(n < 0 ? CREAM : GOLD);
+                t.setTypeface(n < 0 ? medium : bold);
+                t.setPadding(pad, pad / 2, pad, pad / 2);
+                t.setGravity(Gravity.CENTER_VERTICAL);
+                t.setMinHeight((int) (52 * dp));
+                t.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                if (!icons.containsKey(a[0])) icons.put(a[0], Apps.icon(MainActivity.this, a[0], px));
+                android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(getResources(), icons.get(a[0]));
+                d.setBounds(0, 0, px, px);
+                t.setCompoundDrawablesRelative(d, null, null, null);
+                t.setCompoundDrawablePadding(pad);
+                return t;
+            }
+        };
+        android.widget.ListView lv = new android.widget.ListView(this);
+        lv.setAdapter(ad);
+        lv.setOnItemClickListener((p, v, i, id) -> {
+            String pkg = all.get(i)[0];
+            if (!fav.remove(pkg)) {
+                if (fav.size() >= Apps.MAX) { Toast.makeText(this, "خمسة تطبيقات على الأكثر؛ المس واحدًا منها لإزالته", Toast.LENGTH_SHORT).show(); return; }
+                fav.add(pkg);
+            }
+            ad.notifyDataSetChanged();
+        });
+        dialog("اختر حتى 5 تطبيقات، والأول يظهر على الزر").setView(lv)
+                .setPositiveButton("احفظ", (d, k) -> { Apps.save(this, fav); if (fromKb) backToTyping(); })
+                .setNegativeButton("إلغاء", null).show();
+    }
+
     private void phraseFrom(Intent i) {
+        if (i.getBooleanExtra(EXTRA_APPS, false)) appsDialog();
         int n = i.getIntExtra(EXTRA_PHRASE, -1);
         if (n >= 0 && n < Phrases.N) phraseForm(n);
     }
@@ -458,6 +513,9 @@ public final class MainActivity extends Activity {
         TextView sc = button("الاختصارات: كلمة قصيرة تكتب عبارة", 0xFF3D2C1B, CREAM);
         sc.setOnClickListener(v -> shortcutsDialog());
         add(sc);
+        TextView ap = button("زر التطبيقات: اختر ما يشغّله", 0xFF3D2C1B, CREAM);
+        ap.setOnClickListener(v -> appsDialog());
+        add(ap);
         TextView ph = button("عبارات صفحة الأشكال: صلى الله عليه وآله وسلم، (ع)، ﷽…", 0xFF3D2C1B, CREAM);
         ph.setOnClickListener(v -> phrasesDialog());
         add(ph);
@@ -745,6 +803,7 @@ public final class MainActivity extends Activity {
         f.add(new String[]{"📋", "حافظة وأدوات تحرير", "آخر 20 نصًّا نسخته مع تثبيت ما تحتاجه، والتراجع والإعادة، والنسخ والقص واللصق وتحديد الكل في الشريط."});
         f.add(new String[]{"🎨", "خطوط وألوان عربية", "خطوط عربية جميلة تختارها للمفاتيح، وأربعة أشكال ذهبية وخضراء للنهار والليل."});
         f.add(new String[]{"✅", "تصحيح يفهم العربية", "يصحّح الخطأ الواضح عند المسافة ويعرض أقرب الكلمات، ولا يغيّر الكلمات الموصولة بالسوابق واللواحق."});
+        f.add(new String[]{"🚀", "زر يشغّل تطبيقاتك", "أيقونة تطبيقك المفضّل في شريط الكلمات تفتحه بلمسة، والضغط المطوّل يعرض أربعة غيره."});
         f.add(new String[]{"⚡", "اختصاراتك", "كلمة قصيرة تختارها تكتب عبارة كاملة عند المسافة."});
         f.add(new String[]{"👆", "تحكّم بالسحب", "مرّر إصبعك على صف الحروف فيتحرك المؤشر داخل النص، وبين الصفوف فتُكتب الكلمة كاملة، وعلى المسافة فتتبدّل اللغة."});
         for (String[] x : f) {

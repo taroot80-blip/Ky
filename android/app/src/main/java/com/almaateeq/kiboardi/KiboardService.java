@@ -158,6 +158,7 @@ public final class KiboardService extends InputMethodService {
         view.menuOpen = false;
         view.fontMenu = false;
         view.themeMenu = false;
+        view.refreshApps();
         view.refreshUserFont();
         String font = Prefs.of(this).getString("font", "tajawal");
         if ("user".equals(font)) font = "u:user.otf"; // من النسخة 1.5
@@ -267,6 +268,19 @@ public final class KiboardService extends InputMethodService {
         undoFrom = null;
         autoSpaced = false;
         ic.commitText((sp ? " " : "") + s, 1);
+    }
+
+    /** زر التطبيقات: يشغّل التطبيق المختار مباشرة. */
+    void launchApp(String pkg) {
+        if (view.listening) stopListening();
+        words.save();
+        if (!Apps.launch(this, pkg)) view.flash("تعذّر فتح التطبيق؛ اضغط الزر مطوّلًا لتغييره");
+    }
+
+    void chooseApps() {
+        startActivity(new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_FROM_KB, true).putExtra(MainActivity.EXTRA_APPS, true));
     }
 
     /** يفتح الإعدادات على خانة العبارة لتبديلها. */

@@ -117,7 +117,11 @@ final class KeyboardView extends View {
     private int boardPtr = -1;
     private final Runnable handRun = this::recognizeNow;
     static final long HAND_PAUSE = 750;
-    private final RectF dotsRect = new RectF(), emojiRect = new RectF(), layRect = new RectF();
+    private final RectF dotsRect = new RectF(), emojiRect = new RectF(), layRect = new RectF(), appRect = new RectF();
+    /** تطبيقات الزر المقابل للنقاط، وأيقوناتها. */
+    private List<String> apps = new ArrayList<>();
+    private final java.util.HashMap<String, Bitmap> appIcons = new java.util.HashMap<>();
+    private boolean appMenu;
     private final RectF[] suggRects = new RectF[3];
     private final RectF stripRect = new RectF(), keysRect = new RectF();
     private int pressedTool = -1, pressedTash = -1, pressedSugg = -1;
@@ -282,11 +286,13 @@ final class KeyboardView extends View {
         // ثم الوجه ملاصقًا لها، ثم نقاط القائمة ملاصقة للوجه
         emojiRect.set(layRect.left - ew, y, layRect.left, y + stripH);
         dotsRect.set(emojiRect.left - dw, y, emojiRect.left, y + stripH);
-        float right = dotsRect.left, sw = right / 3f;
+        // زر التطبيقات في الجهة المقابلة للنقاط الثلاث
+        appRect.set(IN_L, y, IN_L + 34 * dp, y + stripH);
+        float right = dotsRect.left, l0 = appRect.right, sw = (right - l0) / 3f;
         // الاقتراح الأول في الوسط، والثاني يمينه، والثالث يساره
-        suggRects[0].set(sw, y, 2 * sw, y + stripH);
-        suggRects[1].set(2 * sw, y, right, y + stripH);
-        suggRects[2].set(0, y, sw, y + stripH);
+        suggRects[0].set(l0 + sw, y, l0 + 2 * sw, y + stripH);
+        suggRects[1].set(l0 + 2 * sw, y, right, y + stripH);
+        suggRects[2].set(l0, y, l0 + sw, y + stripH);
         y += stripH;
         if (showTashkeel()) {
             int n = extraItems().length;
@@ -488,13 +494,14 @@ final class KeyboardView extends View {
     }
 
     private int chipCount() {
+        if (appMenu) return apps.size() + 1; // التطبيقات ثم ✎
         if (layoutMenu) return (arabic ? Layouts.AR_IDS : Layouts.EN_IDS).length;
         return themeMenu ? Theme.ALL.length : fontMenu ? FONT_IDS.length : MENU.length;
     }
 
     /** خانات القائمة تبدأ من اليمين بجوار النقاط الثلاث. */
     private RectF chip(int i, int n) {
-        float right = dotsRect.left, mw = right / n, x1 = right - (i + 1) * mw;
+        float right = dotsRect.left, mw = (right - appRect.right) / n, x1 = right - (i + 1) * mw;
         return new RectF(x1, stripRect.top, x1 + mw, stripRect.bottom);
     }
 
@@ -502,6 +509,51 @@ final class KeyboardView extends View {
         int n = chipCount();
         for (int i = 0; i < n; i++) if (chip(i, n).contains(x, y)) return i;
         return -1;
+    }
+
+    /** يقرأ تطبيقات الزر وأيقوناتها من جديد عند فتح اللوحة. */
+    void refreshApps() {
+        apps = Apps.list(getContext());
+        appMenu = false;
+        appIcons.keySet().retainAll(apps);
+        for (String p : apps) if (!appIcons.containsKey(p)) {
+            Bitmap b = Apps.icon(getContext(), p, Math.round(25 * dp));
+            if (b != null) appIcons.put(p, b);
+        }
+        invalidate();
+    }
+
+    /** أيقونة التطبيق، أو أول حرف من اسمه إن تعذّرت. */
+    private void drawApp(Canvas c, String pkg, float cx, float cy) {
+        Bitmap b = appIcons.get(pkg);
+        float h = 12.5f * dp;
+        if (b != null) { c.drawBitmap(b, cx - h, cy - h, null); return; }
+        fill.setColor(th.accent);
+        c.drawRoundRect(cx - h, cy - h, cx + h, cy + h, 7 * dp, 7 * dp, fill);
+        text.setTypeface(bold);
+        text.setTextSize(14 * dp);
+        text.setColor(onColor(th.accent));
+        c.drawText(Apps.label(getContext(), pkg).substring(0, 1).toUpperCase(), cx, baseline(cy), text);
+    }
+
+    private void drawAppButton(Canvas c) {
+        boolean on = menuOpen && appMenu;
+        float cx = appRect.centerX(), cy = appRect.centerY();
+        if (on || pressedSugg == -5) {
+            fill.setColor(Theme.a(th.accent, on ? 0x45 : 0x66));
+            c.drawRoundRect(appRect.left + dp, appRect.top + dp, appRect.right - dp, appRect.bottom - dp, 8 * dp, 8 * dp, fill);
+        }
+        if (!apps.isEmpty()) { drawApp(c, apps.get(0), cx, cy); return; }
+        // لم يُختر تطبيق بعد: أربعة مربعات آخرها علامة إضافة
+        stroke.setColor(th.accent);
+        stroke.setStrokeWidth(1.7f * dp);
+        float g = 5.5f * dp, q = 3.6f * dp;
+        for (int i = 0; i < 3; i++) {
+            float x = cx + (i % 2 == 0 ? -g : g), y = cy + (i < 2 ? -g : g);
+            c.drawRoundRect(x - q, y - q, x + q, y + q, 1.6f * dp, 1.6f * dp, stroke);
+        }
+        c.drawLine(cx + g - q, cy + g, cx + g + q, cy + g, stroke);
+        c.drawLine(cx + g, cy + g - q, cx + g, cy + g + q, stroke);
     }
 
     void setTheme(Theme t) {
@@ -729,6 +781,7 @@ final class KeyboardView extends View {
         drawEmojiButton(c);
         drawDots(c);
         drawLayDots(c);
+        drawAppButton(c);
         if (svc.isSpeaking() && !menuOpen && (status == null || now - statusAt >= 1600)) {
             // زر «اقرأ» ظاهر أثناء القراءة: المس مرتين للإيقاف
             float ph = (float) (0.5 + 0.5 * Math.sin(now / 200.0));
@@ -751,8 +804,8 @@ final class KeyboardView extends View {
             text.setTypeface(bold);
             text.setTextSize(15 * dp);
             text.setColor(th.accent);
-            fitText(status, 15, dotsRect.left - 12 * dp);
-            c.drawText(status, dotsRect.left / 2f, baseline(y), text);
+            fitText(status, 15, dotsRect.left - appRect.right - 12 * dp);
+            c.drawText(status, (appRect.right + dotsRect.left) / 2f, baseline(y), text);
             return;
         }
         if (mode == MODE_HAND && suggestions.isEmpty()) {
@@ -760,8 +813,8 @@ final class KeyboardView extends View {
             text.setTextSize(14 * dp);
             text.setColor(th.textDim);
             String tip = arabic ? "اكتب بإصبعك، وتتحول كتابتك إلى نص" : "Write with your finger on the board";
-            fitText(tip, 14, dotsRect.left - 12 * dp);
-            c.drawText(tip, dotsRect.left / 2f, baseline(y), text);
+            fitText(tip, 14, dotsRect.left - appRect.right - 12 * dp);
+            c.drawText(tip, (appRect.right + dotsRect.left) / 2f, baseline(y), text);
             return;
         }
         if (mode == MODE_EMOJI || mode == MODE_CLIPS) {
@@ -769,8 +822,8 @@ final class KeyboardView extends View {
             text.setTextSize(14 * dp);
             text.setColor(th.textDim);
             String tip = mode == MODE_CLIPS ? "المس النص للصقه، والدبوس لتثبيته، ومطوّلًا لحذفه" : "الوجوه والرموز";
-            fitText(tip, 14, dotsRect.left - 12 * dp);
-            c.drawText(tip, dotsRect.left / 2f, baseline(y), text);
+            fitText(tip, 14, dotsRect.left - appRect.right - 12 * dp);
+            c.drawText(tip, (appRect.right + dotsRect.left) / 2f, baseline(y), text);
             return;
         }
         if (menuOpen && themeMenu) {
@@ -790,6 +843,20 @@ final class KeyboardView extends View {
                 fitText(t.name, 12.5f, k.width() - 8 * dp);
                 text.setColor(t.text);
                 c.drawText(t.name, k.centerX(), baseline(k.centerY()), text);
+            }
+            return;
+        }
+        if (menuOpen && appMenu) {
+            int n = chipCount();
+            for (int i = 0; i < n; i++) {
+                RectF r = chip(i, n);
+                fill.setColor(pressedSugg == 10 + i ? Theme.a(th.accent, 0x60) : Theme.a(th.func, 0xE6));
+                c.drawRoundRect(r.left + 2 * dp, r.top + dp, r.right - 2 * dp, r.bottom - dp, 9 * dp, 9 * dp, fill);
+                if (i < apps.size()) { drawApp(c, apps.get(i), r.centerX(), r.centerY()); continue; }
+                text.setTypeface(Typeface.DEFAULT);
+                text.setTextSize(17 * dp);
+                text.setColor(th.accent);
+                c.drawText(Phrases.EDIT, r.centerX(), baseline(r.centerY()), text);
             }
             return;
         }
@@ -888,9 +955,9 @@ final class KeyboardView extends View {
 
     /** نقاط عمودية بارزة تفتح القائمة. */
     private void drawDots(Canvas c) {
-        fill.setColor(Theme.a(th.accent, pressedSugg == -2 ? 0x66 : (menuOpen ? 0x45 : 0x22)));
+        fill.setColor(Theme.a(th.accent, pressedSugg == -2 ? 0x66 : (menuOpen && !appMenu ? 0x45 : 0x22)));
         c.drawRoundRect(dotsRect.left + 1 * dp, dotsRect.top + 2 * dp, dotsRect.right - 1 * dp, dotsRect.bottom - 2 * dp, 8 * dp, 8 * dp, fill);
-        fill.setColor(menuOpen ? th.accent : th.text);
+        fill.setColor(menuOpen && !appMenu ? th.accent : th.text);
         for (int i = -1; i <= 1; i++) c.drawCircle(dotsRect.centerX(), dotsRect.centerY() + i * 6.5f * dp, 2.5f * dp, fill);
     }
 
@@ -1521,6 +1588,21 @@ final class KeyboardView extends View {
         } else if (y < stripRect.bottom) {
             p.region = 2;
             if (listening) pressedSugg = -1;
+            else if (appRect.contains(x, y)) {
+                pressedSugg = -5;
+                svc.feedback(this);
+                p.longRun = () -> {
+                    // الضغط المطوّل: بقية التطبيقات المفضّلة وعلامة التغيير
+                    p.longFired = true;
+                    pressedSugg = -1;
+                    if (apps.isEmpty()) { svc.chooseApps(); return; }
+                    performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    menuOpen = appMenu = true;
+                    fontMenu = themeMenu = layoutMenu = false;
+                    invalidate();
+                };
+                h.postDelayed(p.longRun, 450);
+            }
             else if (emojiRect.contains(x, y)) pressedSugg = -3;
             else if (dotsRect.contains(x, y)) pressedSugg = -2;
             else if (layRect.contains(x, y)) pressedSugg = -4;
@@ -2095,8 +2177,22 @@ final class KeyboardView extends View {
                 else if (t >= 0 && t == pressedTool && !p.longFired) svc.onTool(t, false);
                 pressedTool = -1;
             } else if (p.region == 2) {
-                if (listening) svc.stopListening();
-                else {
+                if (p.longFired) { /* فُتحت قائمة التطبيقات */ }
+                else if (listening) svc.stopListening();
+                else if (pressedSugg == -5) {
+                    if (appRect.contains(x, y)) {
+                        if (menuOpen && appMenu) menuOpen = appMenu = false;
+                        else if (apps.isEmpty()) svc.chooseApps();
+                        else svc.launchApp(apps.get(0));
+                    }
+                } else if (menuOpen && appMenu && pressedSugg >= 10) {
+                    int m = chipAt(x, y);
+                    if (10 + m == pressedSugg) {
+                        menuOpen = appMenu = false;
+                        if (m < apps.size()) svc.launchApp(apps.get(m)); else svc.chooseApps();
+                    }
+                } else {
+                    appMenu = false;
                     if (pressedSugg == -3 && emojiRect.contains(x, y)) {
                         menuOpen = fontMenu = themeMenu = layoutMenu = false;
                         openMode(mode == MODE_EMOJI ? MODE_KEYS : MODE_EMOJI);

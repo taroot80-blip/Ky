@@ -60,6 +60,7 @@ public final class FloatService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        I18n.init(this);
         dp = getResources().getDisplayMetrics().density;
         goForeground();
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return; }
@@ -88,14 +89,14 @@ public final class FloatService extends Service {
     private void goForeground() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && nm != null && nm.getNotificationChannel(CHANNEL) == null) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "زر الرجوع إلى كيبوردي", NotificationManager.IMPORTANCE_MIN);
+            NotificationChannel ch = new NotificationChannel(CHANNEL, I18n.t("زر الرجوع إلى كيبوردي", "Back to Kiboardi button"), NotificationManager.IMPORTANCE_MIN);
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
         }
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         Notification n = b.setSmallIcon(R.drawable.ic_fg)
-                .setContentTitle("كيبوردي")
-                .setContentText("النتوء يعيدك إلى كيبوردي حين تستعمل لوحة أخرى")
+                .setContentTitle(I18n.t("كيبوردي", "Kiboardi"))
+                .setContentText(I18n.t("النتوء يعيدك إلى كيبوردي حين تستعمل لوحة أخرى", "The edge tab takes you back to Kiboardi while you use another keyboard"))
                 .setOngoing(true)
                 .build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -213,7 +214,7 @@ public final class FloatService extends Service {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             try {
                 startActivity(s);
-                android.widget.Toast.makeText(this, "فعّل «كيبوردي» من هنا، ثم اضغط النتوء مرة أخرى", android.widget.Toast.LENGTH_LONG).show();
+                android.widget.Toast.makeText(this, I18n.t("فعّل «كيبوردي» من هنا، ثم اضغط النتوء مرة أخرى", "Turn on “Kiboardi” (كيبوردي) here, then tap the edge tab again"), android.widget.Toast.LENGTH_LONG).show();
             } catch (Exception ignored) {}
             return;
         }

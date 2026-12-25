@@ -46,7 +46,7 @@ final class Hand {
         } catch (MlKitException e) {
             id = null;
         }
-        if (id == null) { cb.onStatus("الكتابة اليدوية غير متاحة لهذه اللغة"); return; }
+        if (id == null) { cb.onStatus(I18n.t("الكتابة اليدوية غير متاحة لهذه اللغة", "Handwriting isn’t available for this language")); return; }
         final DigitalInkRecognitionModel m = DigitalInkRecognitionModel.builder(id).build();
         model = m;
         final RemoteModelManager mm = RemoteModelManager.getInstance();
@@ -54,22 +54,22 @@ final class Hand {
         mm.isModelDownloaded(m).addOnSuccessListener(has -> {
             if (model != m) return;
             if (Boolean.TRUE.equals(has)) { open(m); return; }
-            cb.onStatus("أنزّل نموذج الكتابة اليدوية مرة واحدة… (يحتاج إنترنت)");
+            cb.onStatus(I18n.t("أنزّل نموذج الكتابة اليدوية مرة واحدة… (يحتاج إنترنت)", "Downloading the handwriting model, once only… (needs internet)"));
             mm.download(m, new DownloadConditions.Builder().build())
                     .addOnSuccessListener(v -> {
                         if (model != m) return;
                         open(m);
-                        cb.onStatus("جاهز ✓ اكتب كلمة على السبورة");
+                        cb.onStatus(I18n.t("جاهز ✓ اكتب كلمة على السبورة", "Ready ✓ write a word on the board"));
                     })
                     .addOnFailureListener(e -> {
                         if (model != m) return;
                         downloading = false;
-                        cb.onStatus("تعذّر تنزيل نموذج الكتابة اليدوية، تأكد من الإنترنت");
+                        cb.onStatus(I18n.t("تعذّر تنزيل نموذج الكتابة اليدوية، تأكد من الإنترنت", "Couldn’t download the handwriting model; check your connection"));
                     });
         }).addOnFailureListener(e -> {
             if (model != m) return;
             downloading = false;
-            cb.onStatus("تعذّر تجهيز الكتابة اليدوية");
+            cb.onStatus(I18n.t("تعذّر تجهيز الكتابة اليدوية", "Couldn’t prepare handwriting"));
         });
     }
 
@@ -87,7 +87,7 @@ final class Hand {
      */
     void recognize(List<List<float[]>> strokes, float w, float h, String preContext, Callback cb) {
         if (!isReady()) {
-            cb.onStatus(downloading ? "نموذج الكتابة اليدوية ما زال يتنزّل…" : "الكتابة اليدوية غير جاهزة بعد");
+            cb.onStatus(downloading ? I18n.t("نموذج الكتابة اليدوية ما زال يتنزّل…", "The handwriting model is still downloading…") : I18n.t("الكتابة اليدوية غير جاهزة بعد", "Handwriting isn’t ready yet"));
             return;
         }
         Ink.Builder ib = Ink.builder();
@@ -110,7 +110,7 @@ final class Hand {
                 if (out.size() >= 5) break;
             }
             main.post(() -> cb.onResult(out));
-        }).addOnFailureListener(e -> main.post(() -> cb.onStatus("لم أتعرّف على الكتابة، اكتب مرة أخرى")));
+        }).addOnFailureListener(e -> main.post(() -> cb.onStatus(I18n.t("لم أتعرّف على الكتابة، اكتب مرة أخرى", "I didn’t recognise the writing; try again"))));
     }
 
     void close() {

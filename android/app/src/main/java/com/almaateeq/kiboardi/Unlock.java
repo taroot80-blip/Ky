@@ -18,7 +18,12 @@ final class Unlock {
         return s;
     }
 
-    static boolean owned(Context c) { return !Flavor.ADS || Prefs.of(c).getBoolean(OWNED, false); }
+    static boolean owned(Context c) { return !Flavor.ADS || owner(c) || Prefs.of(c).getBoolean(OWNED, false); }
+
+    /** المالك (حساب المطوّر): لا يرى نصوص الشراء ولا الإعلانات. */
+    static boolean owner(Context c) { return Prefs.of(c).getBoolean("owner", false); }
+
+    static void setOwner(Context c, boolean v) { Prefs.of(c).edit().putBoolean("owner", v).apply(); }
 
     static void setOwned(Context c, boolean v) { Prefs.of(c).edit().putBoolean(OWNED, v).apply(); }
 

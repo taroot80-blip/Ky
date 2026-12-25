@@ -26,18 +26,18 @@ final class Paywall {
         box.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0xFF2A1D12, 0xFF1A120B, 0xFF0B0805}));
         TextView t = new TextView(s);
-        t.setText("انتهت التجربة المجانية لكيبوردي (" + Unlock.TRIAL_DAYS + " أيام)\nاشترِ النسخة الكاملة مرة واحدة لتعود اللوحة دائمًا وبلا إعلانات");
+        t.setText(I18n.t("انتهت التجربة المجانية لكيبوردي (", "Your free trial of Kiboardi has ended (") + Unlock.TRIAL_DAYS + I18n.t(" أيام)\nاشترِ النسخة الكاملة مرة واحدة لتعود اللوحة دائمًا وبلا إعلانات", " days)\nBuy the full version once to bring the keyboard back permanently, with no ads"));
         t.setTextColor(0xFFFFF3DC);
         t.setTextSize(16);
         t.setTypeface(bold);
         t.setGravity(Gravity.CENTER);
         t.setLineSpacing(4 * dp, 1f);
         box.addView(t);
-        box.addView(btn(s, "اشترِ النسخة الكاملة", 0xFFF2B632, 0xFF1A120B, bold, dp, v -> {
+        box.addView(btn(s, I18n.t("اشترِ النسخة الكاملة", "Buy the full version"), 0xFFF2B632, 0xFF1A120B, bold, dp, v -> {
             Intent i = new Intent(s, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             s.startActivity(i);
         }));
-        box.addView(btn(s, "انتقل إلى لوحة أخرى", 0xFF3D2C1B, 0xFFFFF3DC, bold, dp, v -> {
+        box.addView(btn(s, I18n.t("انتقل إلى لوحة أخرى", "Switch to another keyboard"), 0xFF3D2C1B, 0xFFFFF3DC, bold, dp, v -> {
             if (!s.switchToPreviousInputMethod()) {
                 android.view.inputmethod.InputMethodManager imm =
                         (android.view.inputmethod.InputMethodManager) s.getSystemService(Context.INPUT_METHOD_SERVICE);

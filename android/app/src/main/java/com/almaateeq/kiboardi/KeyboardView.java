@@ -351,7 +351,8 @@ final class KeyboardView extends View {
             for (Key k : r) u += k.w;
             boolean last = ++ri == rows.size() && mode == MODE_KEYS && !symbols && !numericOnly;
             boolean phrases = r.get(0).code == Layouts.PHRASE;
-            boolean letterRow = fill || last || phrases;
+            // بطاقات الحافظة اثنتان في الصف تملآن العرض ليُقرأ نصهما
+            boolean letterRow = fill || last || phrases || mode == MODE_CLIPS;
             float rh = phrases ? digH : rowH, vg = phrases ? 2.5f * dp : gy;
             float rowUnit = letterRow ? avail / u : unit;
             float x = letterRow ? IN_L : IN_L + (maxU - u) * unit / 2f;
@@ -416,7 +417,7 @@ final class KeyboardView extends View {
         nav.add(Layouts.f("‹", Layouts.PREV, 1f));
         nav.add(Layouts.f((clipPage + 1) + " / " + pages, 1, 1.5f));
         nav.add(Layouts.f("›", Layouts.NEXT, 1f));
-        nav.add(Layouts.f("مسح الكل", Layouts.CLEAR, 2f));
+        nav.add(Layouts.f(I18n.t("مسح الكل", "Clear all"), Layouts.CLEAR, 2f));
         nav.add(Layouts.f("", Layouts.DEL, 1.5f));
         out.add(nav);
         return out;
@@ -677,7 +678,7 @@ final class KeyboardView extends View {
             text.setTypeface(medium);
             text.setTextSize(16 * dp);
             text.setColor(th.textDim);
-            c.drawText("انسخ نصًا وسيظهر هنا لتلصقه متى شئت", keysRect.centerX(), keysRect.top + rowH * 1.6f, text);
+            c.drawText(I18n.t("انسخ نصًا وسيظهر هنا لتلصقه متى شئت", "Copy some text and it will appear here, ready to paste"), keysRect.centerX(), keysRect.top + rowH * 1.6f, text);
         }
         c.restoreToCount(save);
 
@@ -789,8 +790,8 @@ final class KeyboardView extends View {
             text.setTypeface(medium);
             text.setTextSize(15 * dp);
             text.setColor(th.text);
-            String s = micText.isEmpty() ? "تكلّم الآن… المس هنا للإيقاف" : micText;
-            if (holdMic) s = s.replace("المس هنا للإيقاف", "ارفع إصبعك للإيقاف");
+            String s = micText.isEmpty() ? I18n.t("تكلّم الآن… المس هنا للإيقاف", "Speak now… tap here to stop") : micText;
+            if (holdMic) s = s.replace(I18n.t("المس هنا للإيقاف", "tap here to stop"), I18n.t("ارفع إصبعك للإيقاف", "lift your finger to stop"));
             s = TextUtils.ellipsize(s, text, getWidth() - 70 * dp, TextUtils.TruncateAt.START).toString();
             c.drawText(s, getWidth() / 2f, baseline(y), text);
             return;
@@ -811,7 +812,7 @@ final class KeyboardView extends View {
             text.setTypeface(bold);
             text.setTextSize(14 * dp);
             text.setColor(th.text);
-            c.drawText("🔊 اقرأ · المس مرتين للإيقاف", speakRect.centerX(), baseline(y), text);
+            c.drawText(I18n.t("🔊 اقرأ · المس مرتين للإيقاف", "🔊 Read · tap twice to stop"), speakRect.centerX(), baseline(y), text);
             postInvalidateOnAnimation();
             return;
         }
@@ -828,7 +829,7 @@ final class KeyboardView extends View {
             text.setTypeface(medium);
             text.setTextSize(14 * dp);
             text.setColor(th.textDim);
-            String tip = arabic ? "اكتب بإصبعك، وتتحول كتابتك إلى نص" : "Write with your finger on the board";
+            String tip = arabic ? I18n.t("اكتب بإصبعك، وتتحول كتابتك إلى نص", "Write with your finger and it turns into text") : "Write with your finger on the board";
             fitText(tip, 14, dotsRect.left - appRect.right - 12 * dp);
             c.drawText(tip, (appRect.right + dotsRect.left) / 2f, baseline(y), text);
             return;
@@ -837,7 +838,7 @@ final class KeyboardView extends View {
             text.setTypeface(medium);
             text.setTextSize(14 * dp);
             text.setColor(th.textDim);
-            String tip = mode == MODE_CLIPS ? "المس النص للصقه، والدبوس لتثبيته، ومطوّلًا لحذفه" : "الوجوه والرموز";
+            String tip = mode == MODE_CLIPS ? I18n.t("المس النص للصقه، والدبوس لتثبيته، ومطوّلًا لحذفه", "Tap text to paste it, the pin to keep it, or hold to delete it") : I18n.t("الوجوه والرموز", "Emoji and symbols");
             fitText(tip, 14, dotsRect.left - appRect.right - 12 * dp);
             c.drawText(tip, (appRect.right + dotsRect.left) / 2f, baseline(y), text);
             return;
@@ -856,9 +857,9 @@ final class KeyboardView extends View {
                 stroke.setStrokeWidth((on ? 2.5f : 1f) * dp);
                 c.drawRoundRect(k, 9 * dp, 9 * dp, stroke);
                 text.setTypeface(bold);
-                fitText(t.name, 12.5f, k.width() - 8 * dp);
+                fitText(I18n.name(t.name), 12.5f, k.width() - 8 * dp);
                 text.setColor(t.text);
-                c.drawText(t.name, k.centerX(), baseline(k.centerY()), text);
+                c.drawText(I18n.name(t.name), k.centerX(), baseline(k.centerY()), text);
             }
             return;
         }
@@ -886,8 +887,8 @@ final class KeyboardView extends View {
                 c.drawRoundRect(r.left + 3 * dp, r.top + 3 * dp, r.right - 3 * dp, r.bottom - 3 * dp, 9 * dp, 9 * dp, fill);
                 // كل خط يُكتب اسمه بخطه نفسه
                 text.setTypeface(fontMenu && !layoutMenu ? fontPreview[i] : bold);
-                String lbl = layoutMenu ? (arabic ? Layouts.AR_NAMES : Layouts.EN_NAMES)[i] : fontMenu ? FONT_NAMES[i] : MENU[i];
-                if (!layoutMenu && !fontMenu && !themeMenu && MENU_EXTRA[i] == -3 && svc.isSpeaking()) lbl = "اقرأ ×٢ إيقاف";
+                String lbl = I18n.name(layoutMenu ? (arabic ? Layouts.AR_NAMES : Layouts.EN_NAMES)[i] : fontMenu ? FONT_NAMES[i] : MENU[i]);
+                if (!layoutMenu && !fontMenu && !themeMenu && MENU_EXTRA[i] == -3 && svc.isSpeaking()) lbl = I18n.t("اقرأ ×٢ إيقاف", "Read ×2 to stop");
                 // اسم الخيار يُصغَّر حتى يتسع داخل خانته
                 fitText(lbl, layoutMenu ? 13 : fontMenu ? 15 : (MENU_EXTRA[i] == -1 ? 17 : 12.5f), r.width() - 12 * dp);
                 text.setColor(on ? onColor(th.accent) : (!layoutMenu && MENU_EXTRA[i] < 0 && !fontMenu ? th.accent : th.text));
@@ -1081,7 +1082,7 @@ final class KeyboardView extends View {
             text.setTypeface(medium);
             text.setTextSize(15 * dp);
             text.setColor(Theme.a(th.text, 0x70));
-            c.drawText(arabic ? "✍ اكتب هنا كلمة كلمة" : "✍ Write a word here", b.centerX(), baseline(b.centerY() - 10 * dp), text);
+            c.drawText(arabic ? I18n.t("✍ اكتب هنا كلمة كلمة", "✍ Write here, word by word") : "✍ Write a word here", b.centerX(), baseline(b.centerY() - 10 * dp), text);
         }
         Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
         ink.setStyle(Paint.Style.STROKE);
@@ -1220,7 +1221,7 @@ final class KeyboardView extends View {
             case Layouts.ENTER:
                 if (enterLabel == null) { drawKeyIcon(c, 3, cx, cy, col); return; }
                 text.setTypeface(bold);
-                text.setTextSize(15 * dp);
+                fitText(enterLabel, 15, r.width() - 10 * dp);
                 text.setColor(col);
                 c.drawText(enterLabel, cx, baseline(cy), text);
                 return;
@@ -1687,9 +1688,9 @@ final class KeyboardView extends View {
         moveSrc = k; tapKey = null; tapCount = 0;
         if (!wide(k)) showHost();
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-        String nm = k.code == Layouts.DEL ? "المسح" : k.code == Layouts.ENTER ? "الإدخال" : k.code == Layouts.SHAPES ? "الأشكال" : k.label;
-        flash(wide(k) ? "اضغط 3 مرات على الحرف، فينتقل هو وجاره إلى مكان «" + nm + "»، أو المسه للإلغاء"
-                : "اضغط 3 مرات على مكانه الجديد أو الخانة الفارغة، أو المس «" + nm + "» للإلغاء");
+        String nm = k.code == Layouts.DEL ? I18n.t("المسح", "Delete") : k.code == Layouts.ENTER ? I18n.t("الإدخال", "Enter") : k.code == Layouts.SHAPES ? I18n.t("الأشكال", "Shapes") : k.label;
+        flash(wide(k) ? I18n.t("اضغط 3 مرات على الحرف، فينتقل هو وجاره إلى مكان «", "Tap a letter 3 times and this key moves with its neighbour to the place of “") + nm + I18n.t("»، أو المسه للإلغاء", "”, or tap it to cancel")
+                : I18n.t("اضغط 3 مرات على مكانه الجديد أو الخانة الفارغة، أو المس «", "Tap its new place or the empty slot 3 times, or tap “") + nm + I18n.t("» للإلغاء", "” to cancel"));
         invalidate();
     }
 
@@ -1699,7 +1700,7 @@ final class KeyboardView extends View {
         moveTool = pressedTool; tapTool = -1; tapCount = 0;
         pressedTool = -1;
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-        flash("اضغط 3 مرات على الزر الذي تريد مكانه، أو المسه هو للإلغاء");
+        flash(I18n.t("اضغط 3 مرات على الزر الذي تريد مكانه، أو المسه هو للإلغاء", "Tap the button whose place you want 3 times, or tap this one to cancel"));
         invalidate();
     }
 
@@ -1712,12 +1713,12 @@ final class KeyboardView extends View {
 
     private void moveTap(Key t) {
         if (t == null) return;
-        if (t == moveSrc || !target(t)) { moveSrc = null; tapKey = null; hideHost(); flash("أُلغي النقل"); return; }
+        if (t == moveSrc || !target(t)) { moveSrc = null; tapKey = null; hideHost(); flash(I18n.t("أُلغي النقل", "Move cancelled")); return; }
         boolean host = t.code == Layouts.HOST;
-        String name = host ? "الخانة الفارغة" : "«" + keyName(t) + "»";
+        String name = host ? I18n.t("الخانة الفارغة", "Empty slot") : "«" + keyName(t) + "»";
         boolean done = thirdTap(t == tapKey);
         tapKey = t;
-        if (!done) { flash(name + "  " + tapCount + " من 3"); return; }
+        if (!done) { flash(name + "  " + tapCount + I18n.t(" من 3", " of 3")); return; }
         Key a = moveSrc;
         moveSrc = null; tapKey = null;
         if (!host) hideHost();
@@ -1727,17 +1728,17 @@ final class KeyboardView extends View {
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         if (pair != null) {
             Key w = wide(a) ? a : t, l = w == a ? t : a;
-            flash("انتقل «" + l.label + "» و«" + pair.label + "» معًا إلى مكان «" + keyName(w) + "»");
-        } else flash(host ? "نُقل «" + keyName(a) + "» إلى الخانة الفارغة، وصار مكانه فارغًا"
-                : "تبادل «" + keyName(a) + "» و«" + keyName(t) + "» مكانيهما");
+            flash(I18n.t("انتقل «", "Moved “") + l.label + I18n.t("» و«", "” and “") + pair.label + I18n.t("» معًا إلى مكان «", "” together to the place of “") + keyName(w) + "»");
+        } else flash(host ? I18n.t("نُقل «", "Moved “") + keyName(a) + I18n.t("» إلى الخانة الفارغة، وصار مكانه فارغًا", "” to the empty slot; its old place is now empty")
+                : I18n.t("تبادل «", "Swapped “") + keyName(a) + I18n.t("» و«", "” and “") + keyName(t) + I18n.t("» مكانيهما", "”"));
     }
 
     private void toolTap(int t) {
         if (t < 0) return;
-        if (t == moveTool) { moveTool = -1; tapTool = -1; flash("أُلغي النقل"); return; }
+        if (t == moveTool) { moveTool = -1; tapTool = -1; flash(I18n.t("أُلغي النقل", "Move cancelled")); return; }
         boolean done = thirdTap(t == tapTool);
         tapTool = t;
-        if (!done) { flash("الزر  " + tapCount + " من 3"); return; }
+        if (!done) { flash(I18n.t("الزر  ", "Button  ") + tapCount + I18n.t(" من 3", " of 3")); return; }
         int a = moveTool, sa = -1, sb = -1;
         moveTool = -1; tapTool = -1;
         for (int i = 0; i < TOOLS; i++) { if (toolOrder[i] == a) sa = i; if (toolOrder[i] == t) sb = i; }
@@ -1752,7 +1753,7 @@ final class KeyboardView extends View {
         for (int i = 0; i < TOOLS; i++) b.append(i > 0 ? "," : "").append(toolOrder[i]);
         Prefs.of(getContext()).edit().putString("tools_order", b.toString()).apply();
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-        flash("تبادل الزران مكانيهما");
+        flash(I18n.t("تبادل الزران مكانيهما", "The two buttons swapped places"));
         invalidate();
     }
 
@@ -1817,10 +1818,10 @@ final class KeyboardView extends View {
 
     private static String keyName(Key k) {
         switch (k.code) {
-            case Layouts.DEL: return "المسح";
-            case Layouts.ENTER: return "الإدخال";
-            case Layouts.SHAPES: return "الأشكال";
-            case Layouts.HOST: return "الخانة الفارغة";
+            case Layouts.DEL: return I18n.t("المسح", "Delete");
+            case Layouts.ENTER: return I18n.t("الإدخال", "Enter");
+            case Layouts.SHAPES: return I18n.t("الأشكال", "Shapes");
+            case Layouts.HOST: return I18n.t("الخانة الفارغة", "Empty slot");
             default: return k.label;
         }
     }
@@ -2025,7 +2026,7 @@ final class KeyboardView extends View {
         String id = (arabic ? Layouts.AR_IDS : Layouts.EN_IDS)[i];
         Prefs.of(getContext()).edit().putString(arabic ? "layout_ar" : "layout_en", id).apply();
         rebuild();
-        flash("ترتيب " + (arabic ? Layouts.AR_NAMES : Layouts.EN_NAMES)[i]);
+        flash(I18n.t("ترتيب ", "Layout: ") + I18n.name((arabic ? Layouts.AR_NAMES : Layouts.EN_NAMES)[i]));
     }
 
     private void press(Ptr p, Key k) {
@@ -2136,7 +2137,7 @@ final class KeyboardView extends View {
                 float ns = Math.max(MIN_SCALE, Math.min(MAX_SCALE, p.startScale - dy / (4 * base)));
                 if (Math.abs(ns - scale) > 0.005f) {
                     scale = ns;
-                    status = "الارتفاع " + Math.round(scale * 100) + "٪";
+                    status = I18n.t("الارتفاع ", "Height ") + Math.round(scale * 100) + I18n.t("٪", "%");
                     statusAt = SystemClock.uptimeMillis();
                     requestLayout();
                     invalidate();
@@ -2224,7 +2225,7 @@ final class KeyboardView extends View {
         if (wasOn) { micTapAt = 0; svc.stopListening(); return; }
         if (now - micTapAt < 500) { micTapAt = 0; svc.micStart(); return; }
         micTapAt = now;
-        flash("اضغط باستمرار لتسجّل، أو ضغطتين للتسجيل المستمر");
+        flash(I18n.t("اضغط باستمرار لتسجّل، أو ضغطتين للتسجيل المستمر", "Hold to record, or double-tap to keep recording"));
     }
 
     /** يقرر معنى السحب على الحروف ويتابعه؛ يعيد false ما دام ضغطًا عاديًا. */

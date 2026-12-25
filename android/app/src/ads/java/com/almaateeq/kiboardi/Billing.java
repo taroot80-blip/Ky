@@ -62,7 +62,7 @@ final class Billing {
     /** يتحقق من المشتريات السابقة على هذا الحساب (عند الفتح، وزر «استعادة الشراء»). */
     static void refresh(Activity a, boolean tell) {
         if (client == null || !client.isReady()) {
-            if (tell) Toast.makeText(a, "تعذّر الاتصال بـ Google Play، حاول بعد قليل", Toast.LENGTH_SHORT).show();
+            if (tell) Toast.makeText(a, I18n.t("تعذّر الاتصال بـ Google Play، حاول بعد قليل", "Couldn’t reach Google Play; try again shortly"), Toast.LENGTH_SHORT).show();
             return;
         }
         client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build(),
@@ -74,13 +74,13 @@ final class Billing {
                     Unlock.setOwned(a, has);
                     notifyChange();
                     if (tell) a.runOnUiThread(() -> Toast.makeText(a,
-                            has ? "✓ استُعيد شراؤك" : "لا يوجد شراء سابق على حساب Google هذا", Toast.LENGTH_LONG).show());
+                            has ? I18n.t("✓ استُعيد شراؤك", "✓ Your purchase was restored") : I18n.t("لا يوجد شراء سابق على حساب Google هذا", "No previous purchase on this Google account"), Toast.LENGTH_LONG).show());
                 });
     }
 
     static void buy(Activity a) {
         if (details == null) {
-            Toast.makeText(a, "جارٍ الاتصال بـ Google Play، حاول بعد لحظات", Toast.LENGTH_SHORT).show();
+            Toast.makeText(a, I18n.t("جارٍ الاتصال بـ Google Play، حاول بعد لحظات", "Connecting to Google Play; try again in a moment"), Toast.LENGTH_SHORT).show();
             start(a, changed);
             return;
         }
@@ -102,7 +102,7 @@ final class Billing {
             for (Purchase p : list) if (handle(p)) has = true;
             if (has && act != null) {
                 Unlock.setOwned(act, true);
-                act.runOnUiThread(() -> Toast.makeText(act, "✓ شكرًا لك! كيبوردي الكاملة مفعّلة بلا إعلانات", Toast.LENGTH_LONG).show());
+                act.runOnUiThread(() -> Toast.makeText(act, I18n.t("✓ شكرًا لك! كيبوردي الكاملة مفعّلة بلا إعلانات", "✓ Thank you! The full version of Kiboardi is active, with no ads"), Toast.LENGTH_LONG).show());
             }
             notifyChange();
         } else if (r.getResponseCode() == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED && act != null) {

@@ -212,7 +212,7 @@ final class CloudVoice {
             emptyInRow = 0;
             listener.onText(t);
         } else if (!running) {
-            if (wrote == 1) listener.onNotice("لم يُفهم الكلام، أعد الجملة بصوت أوضح");
+            if (wrote == 1) listener.onNotice(I18n.t("لم يُفهم الكلام، أعد الجملة بصوت أوضح", "I didn’t catch that; say it again more clearly"));
         } else if (++emptyInRow >= 3) {
             // مقاطع متتالية لم يرجع لها نص: نكمل بالصوت المجاني بدل الوميض بلا كتابة
             failed = true;
@@ -253,8 +253,8 @@ final class CloudVoice {
         main.post(() -> {
             if (failed) return;
             String bars = "▮▮▮▮▮".substring(0, level) + "▯▯▯▯▯".substring(level);
-            if (pending.get() > 0) listener.onStatus("✦ أكتب ما قلتَه…  " + bars);
-            else if (running) listener.onStatus("✦ أسمعك " + bars + "  المس هنا للإيقاف");
+            if (pending.get() > 0) listener.onStatus(I18n.t("✦ أكتب ما قلتَه…  ", "✦ Typing what you said…  ") + bars);
+            else if (running) listener.onStatus(I18n.t("✦ أسمعك ", "✦ Listening ") + bars + I18n.t("  المس هنا للإيقاف", "  tap here to stop"));
         });
     }
 

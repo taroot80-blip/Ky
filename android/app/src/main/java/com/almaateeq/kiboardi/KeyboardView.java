@@ -1242,6 +1242,7 @@ final class KeyboardView extends View {
         if (k.code == Layouts.CLEAR) size = 14;
         text.setTextSize(size * dp);
         if (Layouts.RIYAL.equals(label)) text.setTextSize(24 * ts() * dp);
+        if (letter && label.length() == 1 && k.w < 0.9f && mode == MODE_KEYS && !symbols) fitText(label, size, r.width() - 3 * dp);
         // النص الطويل (مثل ‎@.com‎ والأشكال) يصغر ليتسع داخل زره ولا يتجاوزه
         if (!emoji && label.length() > 1) fitText(label, size, r.width() - 10 * dp);
         text.setColor(emoji ? Color.WHITE : (k.code == Layouts.CAT && k.arg == emojiCat ? th.accent : col));
@@ -1424,13 +1425,10 @@ final class KeyboardView extends View {
                 c.drawRoundRect(8, 9, 16, 15, 1.5f, 1.5f, icon);
                 break;
             case T_FOLD:
-                // سهم الطي والفرد، وفوقه وتحته خطا مقبض يدلان على السحب
-                if (folded) { c.drawLine(6, 15, 12, 9, icon); c.drawLine(12, 9, 18, 15, icon); }
-                else {
-                    c.drawLine(6, 10, 12, 16, icon); c.drawLine(12, 16, 18, 10, icon);
-                    c.drawLine(8, 4, 16, 4, icon);
-                }
-                c.drawLine(8, 21, 16, 21, icon);
+                // سهمان متعاكسان: السحب إلى الأعلى يكبّر اللوحة، وإلى الأسفل يصغّرها، والضغطة تطويها وتفردها
+                p.moveTo(5.5f, 9.5f); p.lineTo(12, 3.5f); p.lineTo(18.5f, 9.5f);
+                p.moveTo(5.5f, 14.5f); p.lineTo(12, 20.5f); p.lineTo(18.5f, 14.5f);
+                c.drawPath(p, icon);
                 break;
             case T_SETTINGS:
                 c.drawCircle(12, 12, 3, icon);
@@ -1672,10 +1670,11 @@ final class KeyboardView extends View {
         p.alts = null;
         if (popupOwner == p) popupOwner = null;
         moveSrc = k; tapKey = null; tapCount = 0;
+        if (!wide(k)) showHost();
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         String nm = k.code == Layouts.DEL ? "المسح" : k.code == Layouts.ENTER ? "الإدخال" : k.code == Layouts.SHAPES ? "الأشكال" : k.label;
         flash(wide(k) ? "اضغط 3 مرات على الحرف، فينتقل هو وجاره إلى مكان «" + nm + "»، أو المسه للإلغاء"
-                : "اضغط 3 مرات على الحرف الذي تريد مكانه، أو المس «" + nm + "» للإلغاء");
+                : "اضغط 3 مرات على مكانه الجديد أو الخانة الفارغة، أو المس «" + nm + "» للإلغاء");
         invalidate();
     }
 
@@ -1698,7 +1697,7 @@ final class KeyboardView extends View {
 
     private void moveTap(Key t) {
         if (t == null) return;
-        if (t == moveSrc || !target(t)) { moveSrc = null; tapKey = null; flash("أُلغي النقل"); return; }
+        if (t == moveSrc || !target(t)) { moveSrc = null; tapKey = null; hideHost(); flash("أُلغي النقل"); return; }
         boolean host = t.code == Layouts.HOST;
         String name = host ? "الخانة الفارغة" : "«" + keyName(t) + "»";
         boolean done = thirdTap(t == tapKey);
@@ -1706,7 +1705,10 @@ final class KeyboardView extends View {
         if (!done) { flash(name + "  " + tapCount + " من 3"); return; }
         Key a = moveSrc;
         moveSrc = null; tapKey = null;
+        if (!host) hideHost();
         Key pair = swapKeys(a, t);
+        // عاد الحرف من الخانة إلى الصفوف، فبقيت فارغة بجوار المسافة: تختفي
+        if (host || a.code == Layouts.HOST) { hideHost(); saveOrder(); }
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         if (pair != null) {
             Key w = wide(a) ? a : t, l = w == a ? t : a;
@@ -1736,6 +1738,63 @@ final class KeyboardView extends View {
         Prefs.of(getContext()).edit().putString("tools_order", b.toString()).apply();
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         flash("تبادل الزران مكانيهما");
+        invalidate();
+    }
+
+    /** عرض الخانة الفارغة: صغيرة، ويؤخذ من جيرانها في الصف الأخير دون المسافة. */
+    private static final float HOST_W = 0.65f;
+
+    private Key findHost() {
+        for (List<Key> r : rows) for (Key k : r) if (k.code == Layouts.HOST) return k;
+        return null;
+    }
+
+    /** يضيف الخانة بعد المسافة؛ عرض المسافة وعرض الصف كله ثابتان. */
+    private void addHost() {
+        List<Key> r = rows.get(rows.size() - 1);
+        int at = -1;
+        for (int i = 0; i < r.size(); i++) if (r.get(i).code == Layouts.SPACE) at = i;
+        if (at < 0) return;
+        stretch(r, -HOST_W);
+        Key k = Layouts.host(HOST_W);
+        k.slot = true;
+        r.add(at + 1, k);
+    }
+
+    /** يوزع الزيادة أو النقص على أزرار الصف بنسبة عرضها، إلا المسافة والخانة الفارغة. */
+    private static void stretch(List<Key> r, float by) {
+        float sum = 0;
+        for (Key k : r) if (k.code != Layouts.SPACE && k.code != Layouts.HOST) sum += k.w;
+        if (sum <= 0) return;
+        for (Key k : r) if (k.code != Layouts.SPACE && k.code != Layouts.HOST) k.w *= (sum + by) / sum;
+    }
+
+    /** تظهر الخانة عند اختيار حرف للنقل، إن لم تكن على اللوحة خانة فارغة من نقل سابق. */
+    private void showHost() {
+        if (findHost() != null) return;
+        glideTo(this::addHost);
+    }
+
+    /** تختفي إن بقيت فارغة في الصف الأخير، ويعود لجيرانها عرضهم. */
+    private void hideHost() {
+        Key k = findHost();
+        List<Key> r = rows.get(rows.size() - 1);
+        if (k == null || !r.contains(k)) return;
+        glideTo(() -> { r.remove(k); stretch(r, k.w); });
+    }
+
+    /** ينفّذ تغييرًا في الصفوف، وتنزلق الأزرار من أماكنها السابقة إلى الجديدة. */
+    private void glideTo(Runnable change) {
+        java.util.Map<Key, float[]> old = new java.util.HashMap<>();
+        for (List<Key> r : rows) for (Key k : r) old.put(k, new float[]{k.r.left, k.r.top});
+        change.run();
+        layoutAll();
+        long now = SystemClock.uptimeMillis();
+        for (List<Key> r : rows) for (Key k : r) {
+            float[] o = old.get(k);
+            if (o == null || Math.abs(o[0] - k.r.left) + Math.abs(o[1] - k.r.top) < 0.5f) continue;
+            k.fromDx = o[0] - k.r.left; k.fromDy = o[1] - k.r.top; k.movedAt = now;
+        }
         invalidate();
     }
 
@@ -1848,6 +1907,19 @@ final class KeyboardView extends View {
     private boolean applySavedPlan() {
         String saved = Prefs.of(getContext()).getString("plan_" + orderKey(), null);
         if (saved == null || saved.isEmpty()) return false;
+        // ترتيب فيه حرف نُقل إلى الخانة الصغيرة؛ وإن لم يطابق الترتيبُ اللوحةَ تُزال الخانة
+        boolean withHost = saved.contains(HOST_MARK) && findHost() == null;
+        if (withHost) addHost();
+        boolean ok = applyPlan(saved);
+        if (!ok && withHost) {
+            List<Key> r = rows.get(rows.size() - 1);
+            Key k = findHost();
+            if (r.remove(k)) stretch(r, k.w);
+        }
+        return ok;
+    }
+
+    private boolean applyPlan(String saved) {
         java.util.Map<String, Key> byId = new java.util.HashMap<>();
         int total = 0;
         for (List<Key> r : rows) for (Key k : r) { if (byId.put(planId(k), k) != null) return false; total++; }

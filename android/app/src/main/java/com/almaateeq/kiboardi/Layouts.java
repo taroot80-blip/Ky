@@ -15,6 +15,9 @@ final class Layouts {
     /** علامة الريال السعودي المعتمدة (يونيكود U+20C1)، وتُرسم على الزر بخطها المرفق. */
     static final String RIYAL = "\u20C1";
 
+    /** زر الوجوه في الركن الأيسر؛ وتبديل اللوحات بالضغط المطوّل على المسافة. */
+    static final String FACE = "😊";
+
     static final class Key {
         final String label;   // ما يُرسم
         final String text;    // ما يُكتب (null للمفاتيح الوظيفية)
@@ -93,7 +96,7 @@ final class Layouts {
     /** الصف الأخير في لوحة الحروف. اللغة تتبدّل بالسحب على المسافة، ومكان زرها القديم ‎.com‎. */
     private static List<Key> bottom(boolean ar) {
         List<Key> s = new ArrayList<>();
-        s.add(f("", SWITCH, 1.1f));
+        s.add(f(FACE, EMOJI, 1.1f));
         s.add(f(ar ? "#؟" : "#?", SYM, 1.15f));
         s.add(ar ? k("،", "؛", "؟", "!", ",", ":", "\"") : k(",", "?", "!", "'", "\"", ":", ";", "-"));
         s.get(2).w = 0.9f;
@@ -249,7 +252,7 @@ final class Layouts {
         alt(rows.get(2), "\"", "«", "»");
         alt(rows.get(2), ";", "؛");
         List<Key> s = new ArrayList<>();
-        s.add(f("", SWITCH, 1.1f));
+        s.add(f(FACE, EMOJI, 1.1f));
         s.add(f(arabic ? "أبج" : "ABC", ABC, 1.15f));
         s.add(f("=\\<", MORE, 1.15f));
         s.add(k("/"));
@@ -336,7 +339,7 @@ final class Layouts {
         c.add(f("", DEL, 1.5f));
         rows.add(c);
         List<Key> s = new ArrayList<>();
-        s.add(f("", SWITCH, 1.25f));
+        s.add(f(FACE, EMOJI, 1.25f));
         s.add(f(arabic ? "أبج" : "ABC", ABC, 1.25f));
         s.add(k(arabic ? "،" : ",", "<", ">", "_"));
         s.add(f("", SPACE, more ? 2.75f : 3.75f));

@@ -103,6 +103,10 @@ final class Words {
         return false;
     }
 
+    /** رسوم خاطئة للفظ الجلالة وردت في المعجم: لا تُقترح أبدًا. */
+    private static final java.util.Set<String> WRONG = new HashSet<>(Arrays.asList(
+            "اللة", "ألله", "إلله", "آلله", "أللة", "إللة", "لللة", "للة", "واللة", "باللة", "وألله", "بألله", "فاللة", "تاللة", "عبداللة"));
+
     private Dict load(String asset, boolean arabic) {
         ArrayList<String[]> rows = new ArrayList<>(60000);
         try (BufferedReader r = new BufferedReader(new InputStreamReader(ctx.getAssets().open(asset), StandardCharsets.UTF_8))) {
@@ -111,6 +115,7 @@ final class Words {
                 int t = line.indexOf('\t');
                 if (t <= 0) continue;
                 String w = line.substring(0, t);
+                if (WRONG.contains(w)) continue;
                 rows.add(new String[]{w, norm(w, arabic), line.substring(t + 1)});
             }
         } catch (Exception e) {
@@ -484,7 +489,8 @@ final class Words {
         for (Map.Entry<String, Integer> e : list) {
             if (typed != null && e.getKey().equals(typed) && list.size() > 3) continue;
             // رسم آخر نادر للكلمة نفسها (المدرسه) لا يأخذ خانة من بديل نافع
-            boolean dup = false;
+            boolean dup = typed != null && score.containsKey(typed) && !e.getKey().equals(typed)
+                    && norm(typed, isArabic(typed)).equals(norm(e.getKey(), isArabic(typed))) && score.get(typed) - e.getValue() > 90;
             for (String o : out) dup |= norm(o, isArabic(o)).equals(norm(e.getKey(), isArabic(o))) && score.get(o) - e.getValue() > 90;
             if (dup) continue;
             out.add(e.getKey());

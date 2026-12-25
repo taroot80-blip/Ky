@@ -241,7 +241,12 @@ public final class KiboardService extends InputMethodService {
             case Layouts.LANG:
                 setLanguage(!view.arabic, true);
                 return;
-            case Layouts.EMOJI: view.openMode(KeyboardView.MODE_EMOJI); return;
+            case Layouts.EMOJI:
+                view.closeMenu();
+                if (view.mode == KeyboardView.MODE_EMOJI) { toLetters(); view.rebuild(); refreshSuggestions(); return; }
+                toLetters();
+                view.openMode(KeyboardView.MODE_EMOJI);
+                return;
             case Layouts.SWITCH: onLongSpace(); return;
             case Layouts.PHRASE: onPhrase(text); return;
             case Layouts.HOST: return; // الخانة الفارغة لا تكتب شيئًا

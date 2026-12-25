@@ -110,7 +110,9 @@ final class CloudVoice {
         double noise = 150, peak = 0;
         int silentMs = 0, segMs = 0, voicedMs = 0, zeroMs = 0;
         try {
-            while (running) {
+            // بعد رفع الإصبع نسمع ربع ثانية أخرى إن كان الكلام جاريًا، فلا تُقطع آخر كلمة
+            int tail = 12;
+            while (running || (seg != null && !failed && tail-- > 0)) {
                 int n = rec.read(frame, 0, FRAME);
                 if (n <= 0) continue;
                 double sum = 0;

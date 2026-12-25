@@ -181,6 +181,7 @@ public final class KiboardService extends InputMethodService {
     @Override
     public void onFinishInputView(boolean finishing) {
         super.onFinishInputView(finishing);
+        if (view != null) view.holdMic = false;
         stopListening();
         hideBoardAd();
         if (speaking) stopSpeak(); // لا تبقى القراءة بعد إغلاق اللوحة
@@ -1134,6 +1135,9 @@ public final class KiboardService extends InputMethodService {
 
     // ———————————————————— الكتابة بالصوت ————————————————————
 
+    /** يبدأ التسجيل، بالضغط المستمر أو مثبّتًا بضغطتين. */
+    void micStart() { if (!view.listening) startListening(); }
+
     private void startListening() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             view.flash("اسمح للوحة باستخدام المايك أولًا");
@@ -1152,6 +1156,8 @@ public final class KiboardService extends InputMethodService {
             if (!switchToVoiceIme()) view.flash("لا توجد خدمة تعرّف على الكلام في الهاتف");
             return;
         }
+        // ضغطة جديدة قبل أن تنتهي السابقة: نثبّت ما كُتب منها ونبدأ من جديد، فلا يحل الجديد محله
+        if (recognizer != null) { commitPartialIfAny(); destroyRecognizer(); }
         micOn = true;
         freeFails = 0;
         services = recognitionServices();
@@ -1280,7 +1286,7 @@ public final class KiboardService extends InputMethodService {
             return;
         }
         recognizer.setRecognitionListener(new RecognitionListener() {
-            @Override public void onReadyForSpeech(Bundle b) { readySeen = true; view.setListening(true, "🎙 أسمعك… تكلّم"); }
+            @Override public void onReadyForSpeech(Bundle b) { readySeen = true; if (micOn) view.setListening(true, "🎙 أسمعك… تكلّم"); }
             @Override public void onBeginningOfSpeech() {}
             @Override public void onRmsChanged(float v) {}
             @Override public void onBufferReceived(byte[] b) {}

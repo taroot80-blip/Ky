@@ -143,6 +143,7 @@ final class KeyboardView extends View {
         Runnable longRun, repeatRun, moveRun;
         float curX, curY;
         // السحب على الحروف: يحرك المؤشر داخل الصف، ويكتب كلمة إن انتقل بين الصفوف
+        boolean mic, micWasOn; // لمسة على زر المايك، وهل كان يسجّل قبلها
         int glide, gn;
         long t0;
         float gStart;
@@ -788,7 +789,8 @@ final class KeyboardView extends View {
             text.setTypeface(medium);
             text.setTextSize(15 * dp);
             text.setColor(th.text);
-            String s = micText.isEmpty() ? "تكلّم الآن… والمس هنا للإيقاف" : micText;
+            String s = micText.isEmpty() ? "تكلّم الآن… المس هنا للإيقاف" : micText;
+            if (holdMic) s = s.replace("المس هنا للإيقاف", "ارفع إصبعك للإيقاف");
             s = TextUtils.ellipsize(s, text, getWidth() - 70 * dp, TextUtils.TruncateAt.START).toString();
             c.drawText(s, getWidth() / 2f, baseline(y), text);
             return;
@@ -1579,7 +1581,15 @@ final class KeyboardView extends View {
             p.rawDownY = rawY;
             p.startScale = scale;
             if (moveTool >= 0) { invalidate(); return; }
-            if (pressedTool >= 0) {
+            if (pressedTool == T_MIC) {
+                // المايك: يسجّل ما دام الإصبع عليه. وضغطتان تثبّتان التسجيل، وضغطة واحدة توقفه
+                p.mic = true;
+                p.micWasOn = listening;
+                if (!listening) {
+                    p.longRun = () -> { p.longFired = true; holdMic = true; svc.micStart(); invalidate(); };
+                    h.postDelayed(p.longRun, 200);
+                }
+            } else if (pressedTool >= 0) {
                 p.moveRun = () -> startToolMove(p);
                 h.postDelayed(p.moveRun, MOVE_HOLD);
             }
@@ -2191,6 +2201,32 @@ final class KeyboardView extends View {
         }
     }
 
+    /** التسجيل جارٍ لأن الإصبع على المايك. */
+    boolean holdMic;
+    private long micTapAt;
+
+    private int slotOf(int tool) {
+        for (int i = 0; i < TOOLS; i++) if (toolOrder[i] == tool) return i;
+        return 0;
+    }
+
+    /** رفع الإصبع بعد الضغط المستمر: ينتهي التسجيل، وما قيل قبله يُكتب. */
+    void endHold() {
+        if (!holdMic) return;
+        holdMic = false;
+        svc.stopListening();
+        invalidate();
+    }
+
+    /** لمسة قصيرة: توقف التسجيل المثبّت، أو تثبّته إن كانت الثانية من ضغطتين متتاليتين. */
+    private void micTap(boolean wasOn) {
+        long now = SystemClock.uptimeMillis();
+        if (wasOn) { micTapAt = 0; svc.stopListening(); return; }
+        if (now - micTapAt < 500) { micTapAt = 0; svc.micStart(); return; }
+        micTapAt = now;
+        flash("اضغط باستمرار لتسجّل، أو ضغطتين للتسجيل المستمر");
+    }
+
     /** يقرر معنى السحب على الحروف ويتابعه؛ يعيد false ما دام ضغطًا عاديًا. */
     private boolean glideMove(Ptr p, float x, float y) {
         float dx = x - p.downX, dy = y - p.downY;
@@ -2248,6 +2284,10 @@ final class KeyboardView extends View {
                 // سحبة قصيرة إلى الحرف المجاور: تصحيح للمسة، لا كلمة
                 if (len < 1.5f * p.first.r.width()) { if (last != null && last.isLetter()) fire(last); }
                 else svc.onGlide(p.gx, p.gy, p.gn, letterCenters(), p.first.r.width(), shift > 0 && !arabic);
+            } else if (p.mic) {
+                if (holdMic) endHold();
+                else if (toolRects[slotOf(T_MIC)].contains(x, y)) micTap(p.micWasOn);
+                pressedTool = -1;
             } else if (p.region == 1 && p.resizing) {
                 svc.saveScale(scale);
             } else if (p.region == 1) {
@@ -2345,6 +2385,7 @@ final class KeyboardView extends View {
             pressedTool = pressedSugg = pressedTash = pressedDig = -1;
             if (p.region == 5 && id == boardPtr) { curStroke = null; boardPtr = -1; }
             if (p.glide == G_CURSOR) svc.cursorEnd();
+            if (p.mic) endHold();
         }
         release(p);
         if (popupOwner == p) popupOwner = null;
@@ -2404,8 +2445,12 @@ final class KeyboardView extends View {
     }
 
     void resetTouches() {
-        for (int i = ptrs.size() - 1; i >= 0; i--) release(ptrs.valueAt(i));
-        ptrs.clear();
+        // كتابة الكلام قد تجعل التطبيق يعيد فتح الحقل: الإصبع على المايك لا يُنسى، وإلا لم يتوقف برفعه
+        for (int i = ptrs.size() - 1; i >= 0; i--) {
+            if (holdMic && ptrs.valueAt(i).mic) continue;
+            release(ptrs.valueAt(i));
+            ptrs.removeAt(i);
+        }
         popupOwner = null;
         pressedTool = pressedSugg = pressedTash = pressedDig = -1;
         curStroke = null;

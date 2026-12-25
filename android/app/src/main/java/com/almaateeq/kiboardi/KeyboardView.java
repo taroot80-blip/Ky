@@ -60,7 +60,7 @@ final class KeyboardView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG),
             icon = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private Typeface bold, medium;
+    private Typeface bold, medium, riyal;
     // الخط الرابع «فاطمة» يضيفه المستخدم من هاتفه، فلا يكون داخل التطبيق المنشور
     private static final String[] BASE_IDS = {"tajawal", "cairo", "naskh", "markazi"};
     private static final String[] BASE_NAMES = {"تجوال", "القاهرة", "النسخ", "المركزي"};
@@ -80,10 +80,10 @@ final class KeyboardView extends View {
     int extra = 1;
     /** صف الأرقام الثابت: عربية ١٢٣ أو إنجليزية 123، ويقلبها الضغط المطوّل على أي رقم. */
     boolean digitsArabic = true;
-    static final String[] MENU = {"الحركات", "الهمزات", "بلا شريط", "خ", "ألوان", "اقرأ"};
+    static final String[] MENU = {"الحركات", "الهمزات", "بلا شريط", "خ", "واجهة", "اقرأ"};
     static final int[] MENU_EXTRA = {1, 2, 0, -1, -2, -3}; // -1 الخط، -2 الألوان، -3 قراءة النص بالصوت
     boolean themeMenu, layoutMenu;
-    String layoutAr = "iphone", layoutEn = "qwerty";
+    String layoutAr = "main", layoutEn = "qwerty";
     /** ترتيب أزرار الشريط العلوي: الخانة i تعرض الأداة toolOrder[i]. */
     int[] toolOrder = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
     // نقل حرف أو زر: ضغط 3 ثوانٍ يختاره، و3 ضغطات على مكانه الجديد تبدّلهما
@@ -138,7 +138,22 @@ final class KeyboardView extends View {
         int repeats;
         Runnable longRun, repeatRun, moveRun;
         float curX, curY;
+        // السحب على الحروف: يحرك المؤشر داخل الصف، ويكتب كلمة إن انتقل بين الصفوف
+        int glide, gn;
+        long t0;
+        float gStart;
+        Key first;
+        float[] gx = new float[64], gy = new float[64];
+
+        void track(float x, float y) {
+            if (gn == gx.length) { gx = java.util.Arrays.copyOf(gx, gn * 2); gy = java.util.Arrays.copyOf(gy, gn * 2); }
+            gx[gn] = x; gy[gn++] = y;
+        }
     }
+
+    private static final int G_CURSOR = 1, G_WORD = 2;
+    /** بعد هذه المدة من تحريك المؤشر لا يتحول السحب إلى كتابة، وإن انحرف الإصبع إلى صف آخر. */
+    private static final long GLIDE_LOCK = 700;
 
     private final SparseArray<Ptr> ptrs = new SparseArray<>();
     private Ptr popupOwner;
@@ -151,6 +166,7 @@ final class KeyboardView extends View {
         refreshUserFont();
         bold = fontPreview[0];
         medium = load("tajawal-500", Typeface.DEFAULT);
+        riyal = load("riyal", Typeface.DEFAULT);
         for (int i = 0; i < TOOLS; i++) toolRects[i] = new RectF();
         for (int i = 0; i < tashRects.length; i++) tashRects[i] = new RectF();
         for (int i = 0; i < digRects.length; i++) digRects[i] = new RectF();
@@ -170,15 +186,16 @@ final class KeyboardView extends View {
         if (mode == MODE_EMOJI) rows = emojiRows();
         else if (mode == MODE_CLIPS) rows = clipRows();
         else if (mode == MODE_HAND) rows = handRows();
-        else if (symbols && shapes && !numericOnly) rows = Layouts.shapes(arabic);
+        else if (symbols && shapes && !moreSymbols && !numericOnly) rows = Layouts.shapes(arabic);
         else if (symbols || numericOnly) rows = Layouts.symbols(moreSymbols, arabic);
         else {
             android.content.SharedPreferences sp = Prefs.of(getContext());
-            layoutAr = sp.getString("layout_ar", "iphone");
+            layoutAr = sp.getString("layout_ar", "main");
             layoutEn = sp.getString("layout_en", "qwerty");
             rows = arabic ? Layouts.arabic(layoutAr) : Layouts.english(layoutEn);
             if (!applySavedPlan()) applySavedOrder();
         }
+        if (showPhrases()) rows.add(0, Phrases.row(getContext()));
         loadToolOrder();
         moveSrc = null; tapKey = null;
         requestLayout();
@@ -194,6 +211,9 @@ final class KeyboardView extends View {
     private boolean showDigits() {
         return mode == MODE_KEYS && !symbols && !numericOnly;
     }
+
+    /** صف العبارات فوق صفحتي الأشكال، في مكان صف الأرقام وبارتفاعه. */
+    private boolean showPhrases() { return mode == MODE_KEYS && symbols && !numericOnly; }
 
     String[] digitItems() { return digitsArabic ? Layouts.DIGITS_AR : Layouts.DIGITS_EN; }
 
@@ -211,7 +231,7 @@ final class KeyboardView extends View {
         rowH = (tall ? 60 : 53) * dp * scale;
         pad = 6 * dp;
         if (folded) return toolbarH + bottomInset;
-        return toolbarH + stripH + (showTashkeel() ? tashH : 0) + (showDigits() ? digH : 0) + 4 * rowH + pad + bottomInset;
+        return toolbarH + stripH + (showTashkeel() ? tashH : 0) + (showDigits() || showPhrases() ? digH : 0) + 4 * rowH + pad + bottomInset;
     }
 
     @Override
@@ -282,18 +302,20 @@ final class KeyboardView extends View {
             // صف الأرقام الثابت، من اليمين كما كان صف الأرقام في القائمة
             float cw = (W - IN_L - 2 * dp) / 10f;
             for (int i = 0; i < 10; i++) {
-                float x1 = W - 2 * dp - (i + 1) * cw;
+                // العربية من اليمين ١٢٣، والإنجليزية من اليسار 123
+                float x1 = digitsArabic ? W - 2 * dp - (i + 1) * cw : IN_L + i * cw;
                 digRects[i].set(x1, y, x1 + cw, y + digH);
             }
             y += digH;
         }
-        keysRect.set(0, y, W, y + rows.size() * rowH + pad);
+        keysRect.set(0, y, W, y + 4 * rowH + (showPhrases() ? digH : 0) + pad);
         // السبورة تملأ مكان صفوف الحروف الثلاثة في وسط اللوحة
         boardRect.set(IN_L + 4 * dp, y + pad * 0.5f + 3 * dp, W - 6 * dp, y + pad * 0.5f + 3 * rowH - 2 * dp);
         float maxU = 0;
         for (List<Key> r : rows) {
             float u = 0;
             for (Key k : r) u += k.w;
+            if (r.get(0).code == Layouts.PHRASE) continue; // صف العبارات يملأ العرض وحده
             maxU = Math.max(maxU, u);
         }
         // الأزرار اليسرى تنزاح إلى الداخل قليلًا (نحو نصف ملّي) عن حافة الهاتف
@@ -302,19 +324,22 @@ final class KeyboardView extends View {
         float gx = 1.5f * dp, gy = 4.5f * dp; // فراغ أضيق بين المفاتيح فتعرض
         float ry = y + pad * 0.5f;
         // صفوف الحروف العربية تملأ عرض الشاشة كله، وبقية الصفوف كما هي
-        boolean fill = arabic && mode == MODE_KEYS && !symbols && !numericOnly;
+        boolean fill = mode == MODE_KEYS && !numericOnly && (arabic || symbols);
         int ri = 0;
         for (List<Key> r : rows) {
             float u = 0;
             for (Key k : r) u += k.w;
-            boolean letterRow = fill && ri++ < rows.size() - 1;
+            boolean last = ++ri == rows.size() && mode == MODE_KEYS && !symbols && !numericOnly;
+            boolean phrases = r.get(0).code == Layouts.PHRASE;
+            boolean letterRow = fill || last || phrases;
+            float rh = phrases ? digH : rowH, vg = phrases ? 2.5f * dp : gy;
             float rowUnit = letterRow ? avail / u : unit;
             float x = letterRow ? IN_L : IN_L + (maxU - u) * unit / 2f;
             for (Key k : r) {
-                k.r.set(x + gx, ry + gy, x + k.w * rowUnit - gx, ry + rowH - gy);
+                k.r.set(x + gx, ry + vg, x + k.w * rowUnit - gx, ry + rh - vg);
                 x += k.w * rowUnit;
             }
-            ry += rowH;
+            ry += rh;
         }
     }
 
@@ -388,8 +413,7 @@ final class KeyboardView extends View {
         List<Key> nav = new ArrayList<>();
         nav.add(Layouts.f("", Layouts.SWITCH, 1.25f));
         nav.add(Layouts.f(arabic ? "أبج" : "ABC", Layouts.ABC, 1.25f));
-        nav.add(Layouts.f("", Layouts.LANG, 1.25f));
-        nav.add(Layouts.f(arabic ? "العربية" : "English", Layouts.SPACE, 3f));
+        nav.add(Layouts.f("", Layouts.SPACE, 4.25f));
         nav.add(Layouts.f("", Layouts.DEL, 1.25f));
         nav.add(Layouts.f("", Layouts.ENTER, 2f));
         out.add(nav);
@@ -592,9 +616,10 @@ final class KeyboardView extends View {
         // فقاعة الحرف المضغوط
         if (ptrs.size() == 1) {
             Ptr p = ptrs.valueAt(0);
-            if (p.region == 0 && p.key != null && p.alts == null && p.key.isLetter() && !p.key.split && mode == MODE_KEYS) drawPreview(c, p.key);
+            if (p.region == 0 && p.glide == 0 && p.key != null && p.alts == null && p.key.isLetter() && !p.key.split && mode == MODE_KEYS) drawPreview(c, p.key);
         }
         if (popupOwner != null && popupOwner.alts != null) drawAlts(c, popupOwner);
+        drawTrail(c);
 
         // خط الليزر الذهبي عند فتح اللوحة
         if (introT < 1f) {
@@ -610,6 +635,27 @@ final class KeyboardView extends View {
             c.drawCircle(x + 40 * dp, dp * 1.5f, 5 * dp, l);
         }
         if (animating) postInvalidateOnAnimation();
+    }
+
+    /** أثر الإصبع المضيء أثناء الكتابة بالسحب المتصل. */
+    private void drawTrail(Canvas c) {
+        for (int i = 0; i < ptrs.size(); i++) {
+            Ptr p = ptrs.valueAt(i);
+            if (p.glide != G_WORD || p.gn < 2) continue;
+            Path t = new Path();
+            int from = Math.max(0, p.gn - 60);
+            t.moveTo(p.gx[from], p.gy[from]);
+            for (int j = from + 1; j < p.gn; j++) t.lineTo(p.gx[j], p.gy[j]);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+            stroke.setColor(Theme.a(th.accent, 0x44));
+            stroke.setStrokeWidth(13 * dp);
+            c.drawPath(t, stroke);
+            stroke.setColor(Theme.a(th.accent, 0xE0));
+            stroke.setStrokeWidth(4 * dp);
+            c.drawPath(t, stroke);
+            stroke.setStrokeCap(Paint.Cap.BUTT);
+        }
     }
 
     private void drawToolbar(Canvas c) {
@@ -705,23 +751,26 @@ final class KeyboardView extends View {
             text.setTypeface(bold);
             text.setTextSize(15 * dp);
             text.setColor(th.accent);
-            c.drawText(status, getWidth() / 2f, baseline(y), text);
+            fitText(status, 15, dotsRect.left - 12 * dp);
+            c.drawText(status, dotsRect.left / 2f, baseline(y), text);
             return;
         }
         if (mode == MODE_HAND && suggestions.isEmpty()) {
             text.setTypeface(medium);
             text.setTextSize(14 * dp);
             text.setColor(th.textDim);
-            c.drawText(arabic ? "اكتب بإصبعك على السبورة، وتتحول كتابتك إلى نص" : "Write with your finger on the board",
-                    getWidth() / 2f, baseline(y), text);
+            String tip = arabic ? "اكتب بإصبعك، وتتحول كتابتك إلى نص" : "Write with your finger on the board";
+            fitText(tip, 14, dotsRect.left - 12 * dp);
+            c.drawText(tip, dotsRect.left / 2f, baseline(y), text);
             return;
         }
         if (mode == MODE_EMOJI || mode == MODE_CLIPS) {
             text.setTypeface(medium);
             text.setTextSize(14 * dp);
             text.setColor(th.textDim);
-            c.drawText(mode == MODE_CLIPS ? "الحافظة: المس النص للصقه، واضغط مطوّلًا لحذفه" : "الوجوه والرموز",
-                    getWidth() / 2f, baseline(y), text);
+            String tip = mode == MODE_CLIPS ? "المس النص للصقه، والدبوس لتثبيته، ومطوّلًا لحذفه" : "الوجوه والرموز";
+            fitText(tip, 14, dotsRect.left - 12 * dp);
+            c.drawText(tip, dotsRect.left / 2f, baseline(y), text);
             return;
         }
         if (menuOpen && themeMenu) {
@@ -789,6 +838,25 @@ final class KeyboardView extends View {
         if (w > maxW && w > 0) text.setTextSize(Math.max(8.5f * dp, maxSp * dp * maxW / w));
     }
 
+    /** نص في وسط زره: يُقسم سطرين إن طال، ثم يُصغَّر حتى يتسع. */
+    private void drawFit(Canvas c, String s, float cx, float cy, float maxSp, float maxW) {
+        s = s.replace('\n', ' ').trim();
+        text.setTextSize(maxSp * dp);
+        int cut = -1;
+        if (text.measureText(s) > maxW)
+            for (int i = s.indexOf(' '); i >= 0; i = s.indexOf(' ', i + 1))
+                if (cut < 0 || Math.abs(i - s.length() / 2) < Math.abs(cut - s.length() / 2)) cut = i;
+        String a = cut < 0 ? s : s.substring(0, cut), b = cut < 0 ? "" : s.substring(cut + 1);
+        float w = Math.max(text.measureText(a), text.measureText(b)), z = w > maxW ? maxW / w : 1f;
+        float size = Math.max(7.5f * dp, maxSp * dp * z);
+        text.setTextSize(size);
+        a = TextUtils.ellipsize(a, text, maxW + dp, TextUtils.TruncateAt.END).toString();
+        if (cut < 0) { c.drawText(a, cx, baseline(cy), text); return; }
+        b = TextUtils.ellipsize(b, text, maxW + dp, TextUtils.TruncateAt.END).toString();
+        c.drawText(a, cx, baseline(cy - size * 0.56f), text);
+        c.drawText(b, cx, baseline(cy + size * 0.56f), text);
+    }
+
     /** زر الوجوه ثابت في الشريط بجوار النقاط. */
     private void drawEmojiButton(Canvas c) {
         boolean on = mode == MODE_EMOJI;
@@ -840,12 +908,73 @@ final class KeyboardView extends View {
             c.drawRoundRect(k, 9 * dp, 9 * dp, stroke);
             String m = items[i];
             boolean combining = m.length() == 1 && (m.charAt(0) >= '\u064B' && m.charAt(0) <= '\u0655');
-            String label = "\u0640".equals(m) ? "ـــ" : (combining ? "ـ" + m : m);
+            if (combining || "\u0640".equals(m)) { drawMark(c, combining ? m : null, k); continue; }
+            String label = m;
             text.setTypeface(bold);
             text.setTextSize((extra == 1 ? 19 : 17) * dp * ts());
             text.setColor(extra == 1 ? th.mark : th.text);
             c.drawText(label, k.centerX(), baseline(k.centerY()) + (extra == 1 ? 2 * dp : 0), text);
         }
+    }
+
+    /**
+     * الحركة مرسومة بخطوط واضحة لا تتغير بتغيّر الخط، ومعها خط ممتد نحيف يبيّن موضع الحرف.
+     * mark فارغة = التطويل وحده.
+     */
+    private void drawMark(Canvas c, String mark, RectF k) {
+        fill.setColor(Theme.a(th.mark, 0xB0));
+        float lw = k.width() * 0.66f, lh = 1.4f * dp, cx = k.centerX(), cy = k.centerY();
+        char m = mark == null ? 0 : mark.charAt(0);
+        boolean below = m == '\u0650' || m == '\u064D';
+        float ly = mark == null ? cy : below ? cy - 6 * dp : cy + 7.5f * dp; // خط الموضع
+        c.drawRoundRect(cx - lw / 2, ly - lh / 2, cx + lw / 2, ly + lh / 2, lh / 2, lh / 2, fill);
+        if (mark == null) return;
+        icon.setColor(th.mark);
+        icon.setStyle(Paint.Style.STROKE);
+        icon.setPathEffect(null);
+        icon.setStrokeWidth(2.3f * dp);
+        float y = below ? cy + 3.5f * dp : cy - 3.5f * dp, u = dp;
+        Path p = new Path();
+        switch (m) {
+            case '\u064E': case '\u0650': // فتحة وكسرة
+                c.drawLine(cx - 6 * u, y + 2.2f * u, cx + 6 * u, y - 2.2f * u, icon);
+                return;
+            case '\u064B': case '\u064D': // تنوينهما
+                for (int i = -1; i <= 1; i += 2) c.drawLine(cx - 6 * u, y + (2.2f + i * 2.5f) * u, cx + 6 * u, y + (-2.2f + i * 2.5f) * u, icon);
+                return;
+            case '\u0652': // سكون
+                c.drawCircle(cx, y, 3.8f * u, icon);
+                return;
+            case '\u0651': // شدة
+                p.moveTo(cx + 6.5f * u, y - 3.5f * u);
+                p.cubicTo(cx + 6.5f * u, y + 4.5f * u, cx + 0.5f * u, y + 4.5f * u, cx + 0.5f * u, y - 2 * u);
+                p.cubicTo(cx + 0.5f * u, y + 4.5f * u, cx - 6 * u, y + 5 * u, cx - 6 * u, y - 1.5f * u);
+                c.drawPath(p, icon);
+                return;
+            case '\u064F': // ضمة
+                damma(p, cx, y, u);
+                c.drawPath(p, icon);
+                return;
+            case '\u064C': // تنوين ضم
+                icon.setStrokeWidth(2 * dp);
+                damma(p, cx + 4 * u, y, u);
+                damma(p, cx - 4.5f * u, y, u);
+                c.drawPath(p, icon);
+                return;
+            default:
+                text.setTypeface(bold);
+                text.setTextSize(20 * dp);
+                text.setColor(th.mark);
+                c.drawText("\u0640" + mark, cx, baseline(cy), text);
+        }
+    }
+
+    /** واو صغيرة: رأس مستدير وذيل إلى اليسار. */
+    private static void damma(Path p, float cx, float y, float u) {
+        p.moveTo(cx + 3 * u, y - 1.5f * u);
+        p.cubicTo(cx + 2.5f * u, y - 6 * u, cx - 3 * u, y - 5.5f * u, cx - 2 * u, y - 2 * u);
+        p.cubicTo(cx - 1 * u, y - 0.2f * u, cx + 2 * u, y - 0.3f * u, cx + 3 * u, y - 1.5f * u);
+        p.cubicTo(cx + 3.2f * u, y + 2 * u, cx - 0.5f * u, y + 4 * u, cx - 4 * u, y + 4 * u);
     }
 
     /** صف الأرقام الثابت: ضغطة تكتب الرقم، وضغطة مطوّلة تقلب الأرقام بين العربية والإنجليزية. */
@@ -998,7 +1127,7 @@ final class KeyboardView extends View {
         switch (k.code) {
             case Layouts.DEL: drawKeyIcon(c, 0, cx, cy, col); return;
             case Layouts.SHIFT: drawKeyIcon(c, 1, cx, cy, shift > 0 ? th.accent : col); return;
-            case Layouts.SWITCH: drawKeyIcon(c, 4, cx, cy, col); return;
+            case Layouts.SWITCH: drawKeyIcon(c, 5, cx, cy, col); return;
             case Layouts.LANG:
                 // اسم اللغة في الأعلى، وتحته كرة أرضية بخطوط نحيفة
                 text.setTypeface(bold);
@@ -1006,6 +1135,12 @@ final class KeyboardView extends View {
                 text.setColor(th.accent);
                 c.drawText(arabic ? "EN" : "عربي", cx, baseline(cy - 8 * dp), text);
                 drawKeyIcon(c, 6, cx, cy + 10 * dp, th.accent);
+                return;
+            case Layouts.PHRASE:
+                boolean orn = "﴿".equals(k.label) || "﴾".equals(k.label);
+                text.setTypeface(orn ? basePreview[2] : bold); // أقواس الآيات من خط النسخ
+                text.setColor(th.mark);
+                drawFit(c, k.label, cx, cy, k.label.length() > 6 ? 12 : 15, r.width() - 5 * dp);
                 return;
             case Layouts.ENTER:
                 if (enterLabel == null) { drawKeyIcon(c, 3, cx, cy, col); return; }
@@ -1015,41 +1150,65 @@ final class KeyboardView extends View {
                 c.drawText(enterLabel, cx, baseline(cy), text);
                 return;
             case Layouts.SPACE:
-                text.setTypeface(medium);
-                text.setTextSize(13 * dp);
-                text.setColor(Theme.a(th.text, 0x99));
-                c.drawText(k.label, cx, baseline(cy), text);
+                drawSpace(c, r, cx, cy);
                 return;
             case CLIP:
                 text.setTypeface(medium);
                 text.setTextSize(14 * dp);
                 text.setColor(th.text);
                 String s = k.label.replace('\n', ' ').trim();
-                s = TextUtils.ellipsize(s, text, r.width() - 16 * dp, TextUtils.TruncateAt.END).toString();
+                boolean pin = svc.clips().pinned(k.arg);
+                drawPin(c, r.left + 17 * dp, cy, pin);
+                cx += 12 * dp;
+                s = TextUtils.ellipsize(s, text, r.width() - 46 * dp, TextUtils.TruncateAt.END).toString();
                 c.drawText(s, cx, baseline(cy), text);
                 return;
             default: break;
         }
         String label = k.label;
-        if (k.isLetter() && shift > 0 && !arabic) label = label.toUpperCase();
+        if (k.isLetter() && label.length() == 1 && shift > 0 && !arabic) label = label.toUpperCase();
         boolean letter = k.code == 0;
-        text.setTypeface(letter ? bold : medium);
+        text.setTypeface(Layouts.RIYAL.equals(label) ? riyal : letter ? bold : medium);
         boolean emoji = k.code == Layouts.EMOJI || k.code == Layouts.CAT;
         if (emoji) text.setTypeface(Typeface.DEFAULT);
         float size = (letter ? (label.length() > 1 ? 15 : 19) : (emoji ? 19 : 14)) * ts();
         if (k.code == Layouts.CLEAR) size = 14;
         text.setTextSize(size * dp);
+        if (Layouts.RIYAL.equals(label)) text.setTextSize(24 * ts() * dp);
         // النص الطويل (مثل ‎@.com‎ والأشكال) يصغر ليتسع داخل زره ولا يتجاوزه
         if (!emoji && label.length() > 1) fitText(label, size, r.width() - 10 * dp);
         text.setColor(emoji ? Color.WHITE : (k.code == Layouts.CAT && k.arg == emojiCat ? th.accent : col));
         c.drawText(label, cx, baseline(cy) + (letter && arabic ? 1.5f * dp : 0), text);
         // في العربية يظهر حرف Shift في ويندوز صغيرًا في الزاوية، كما على مفاتيح الحاسوب
         if (k.alts != null && k.alts.length > 0 && (arabic || Character.isDigit(k.alts[0].charAt(0))) && mode == MODE_KEYS && !symbols
-                && !".".equals(k.label) && !"،".equals(k.label)) {
+                && !",".equals(k.label) && !"،".equals(k.label)) {
             text.setTypeface(medium);
             text.setTextSize(9.5f * dp);
             text.setColor(Theme.a(th.text, 0x80));
+            if (Layouts.RIYAL.equals(k.alts[0])) text.setTypeface(riyal);
             c.drawText(Layouts.show(k.alts[0]), r.right - 7 * dp, r.top + dy + 12 * dp, text);
+        }
+    }
+
+    /** المسافة: كرة اللغة واسم اللغة التي ينقلك إليها السحب، وبينهما وحولهما سهمان. */
+    private void drawSpace(Canvas c, RectF r, float cx, float cy) {
+        text.setTypeface(bold);
+        text.setTextSize(15 * dp);
+        text.setColor(th.accent);
+        String s = arabic ? "EN" : "عربي";
+        float tw = text.measureText(s), g = 18 * dp, gap = 6 * dp, x = cx - (g + gap + tw) / 2;
+        c.drawText(s, x + g + gap + tw / 2, baseline(cy), text);
+        drawKeyIcon(c, 6, x + g / 2, cy, th.accent);
+        icon.setColor(Theme.a(th.text, 0x80));
+        icon.setStyle(Paint.Style.STROKE);
+        icon.setPathEffect(null);
+        icon.setStrokeWidth(2 * dp);
+        float a = 4.5f * dp;
+        if (r.width() < 100 * dp) return; // المسافة ضيقة في صفحة الأشكال: يكفي اسم اللغة
+        for (int d = -1; d <= 1; d += 2) {
+            float ex = d < 0 ? r.left + 10 * dp : r.right - 10 * dp;
+            c.drawLine(ex - d * a, cy - a * 1.2f, ex, cy, icon);
+            c.drawLine(ex, cy, ex - d * a, cy + a * 1.2f, icon);
         }
     }
 
@@ -1065,8 +1224,8 @@ final class KeyboardView extends View {
         stroke.setColor(th.accent);
         stroke.setStrokeWidth(1.5f * dp);
         c.drawRoundRect(b, 12 * dp, 12 * dp, stroke);
-        String label = shift > 0 && !arabic ? k.label.toUpperCase() : k.label;
-        text.setTypeface(bold);
+        String label = shift > 0 && !arabic && k.label.length() == 1 ? k.label.toUpperCase() : k.label;
+        text.setTypeface(Layouts.RIYAL.equals(label) ? riyal : bold);
         text.setTextSize(28 * dp * ts());
         text.setColor(th.text);
         c.drawText(label, b.centerX(), baseline(b.centerY()), text);
@@ -1090,11 +1249,24 @@ final class KeyboardView extends View {
                 c.drawRoundRect(r, 10 * dp, 10 * dp, fill);
             }
             String s = Layouts.show(shift > 0 && !arabic ? p.alts[i].toUpperCase() : p.alts[i]);
-            text.setTypeface(bold);
+            text.setTypeface(Layouts.RIYAL.equals(s) ? riyal : bold);
             text.setTextSize((s.length() > 1 ? 17 : 21) * dp * ts());
             text.setColor(i == p.altSel ? onColor(th.accent) : th.text);
+            if (s.length() > 5) { drawFit(c, s, r.centerX(), r.centerY(), 14, r.width() - 6 * dp); continue; }
             c.drawText(s, r.centerX(), baseline(r.centerY()), text);
         }
+    }
+
+    /** دبوس التثبيت: ممتلئ للمثبت، ومفرغ لغيره. */
+    private void drawPin(Canvas c, float cx, float cy, boolean on) {
+        beginIcon(c, cx, cy, 20 * dp, on ? th.accent : Theme.a(th.text, 0x80));
+        Path p = new Path();
+        p.moveTo(8, 3); p.lineTo(16, 3); p.lineTo(15, 5); p.lineTo(15, 10); p.lineTo(18, 14); p.lineTo(6, 14); p.lineTo(9, 10); p.lineTo(9, 5); p.close();
+        if (on) icon.setStyle(Paint.Style.FILL_AND_STROKE);
+        c.drawPath(p, icon);
+        icon.setStyle(Paint.Style.STROKE);
+        c.drawLine(12, 14, 12, 21, icon);
+        c.restore();
     }
 
     private float baseline(float cy) {
@@ -1210,7 +1382,7 @@ final class KeyboardView extends View {
 
     /** 0 حذف، 1 حروف كبيرة، 2 تبديل اللغة، 3 سطر جديد */
     private void drawKeyIcon(Canvas c, int which, float cx, float cy, int col) {
-        beginIcon(c, cx, cy, (which == 4 ? 15 : which == 6 ? 14 : 24) * dp, col);
+        beginIcon(c, cx, cy, (which == 4 ? 15 : which == 6 ? 18 : which == 5 ? 27 : 24) * dp, col);
         if (which == 4) icon.setStrokeWidth(2.6f);
         if (which == 6) { icon.setStrokeWidth(1.4f); which = 4; } // كرة أرضية بخطوط نحيفة
         Path p = new Path();
@@ -1236,6 +1408,16 @@ final class KeyboardView extends View {
                 c.drawLine(3.5f, 12, 20.5f, 12, icon);
                 c.drawLine(5, 7.5f, 19, 7.5f, icon);
                 c.drawLine(5, 16.5f, 19, 16.5f, icon);
+                break;
+            case 5:
+                // لوحة مفاتيح: إطار، وصفا أزرار، ومسافة
+                icon.setStrokeWidth(1.7f);
+                c.drawRoundRect(1.2f, 5f, 22.8f, 19f, 2.6f, 2.6f, icon);
+                icon.setStyle(Paint.Style.FILL);
+                for (int q = 0; q < 5; q++) c.drawRoundRect(3.6f + q * 3.6f, 7.4f, 6f + q * 3.6f, 9.6f, 0.6f, 0.6f, icon);
+                for (int q = 0; q < 5; q++) c.drawRoundRect(3.6f + q * 3.6f, 11f, 6f + q * 3.6f, 13.2f, 0.6f, 0.6f, icon);
+                c.drawRoundRect(6.6f, 14.6f, 17.4f, 16.8f, 0.8f, 0.8f, icon);
+                icon.setStyle(Paint.Style.STROKE);
                 break;
             case 3:
                 p.moveTo(19.5f, 5); p.lineTo(19.5f, 13.5f); p.lineTo(5, 13.5f);
@@ -1303,6 +1485,7 @@ final class KeyboardView extends View {
     private float ts() { return 0.6f + 0.4f * scale; }
 
     private void down(int id, float x, float y, float rawY) {
+        for (int i = 0; i < ptrs.size(); i++) if (ptrs.valueAt(i).glide != 0) return; // إصبع ثانية أثناء السحب لا تكتب
         // لمسة جديدة تُنهي المفتاح السابق فورًا، فتبقى الكتابة السريعة بإصبعين صحيحة
         for (int i = ptrs.size() - 1; i >= 0; i--) {
             Ptr o = ptrs.valueAt(i);
@@ -1315,6 +1498,7 @@ final class KeyboardView extends View {
         Ptr p = new Ptr();
         p.downX = p.lastX = p.curX = x;
         p.downY = p.curY = y;
+        p.t0 = SystemClock.uptimeMillis();
         if (folded && y >= toolbarH) return;
         ptrs.put(id, p);
         if (y < toolbarH) {
@@ -1674,8 +1858,9 @@ final class KeyboardView extends View {
     }
 
     private void press(Ptr p, Key k) {
-        p.key = k;
+        p.key = p.first = k;
         if (k == null) return;
+        p.track(p.downX, p.downY);
         k.down = true;
         svc.feedback(this);
         if (k.code == Layouts.DEL && mode == MODE_HAND && hasInk()) { clearInk(); return; } // يمسح ما على السبورة أولًا
@@ -1724,16 +1909,23 @@ final class KeyboardView extends View {
         p.alts = k.alts;
         float cw = Math.max(k.r.width(), 40 * dp), ch = Math.min(rowH - 6 * dp, 50 * dp);
         int n = k.alts.length;
-        float total = n * cw;
+        // العبارات الطويلة تأخذ خانات أعرض من الحروف
+        float[] ws = new float[n];
+        float total = 0;
+        for (int i = 0; i < n; i++) total += ws[i] = k.alts[i].length() > 5 ? 98 * dp : cw;
+        float room = getWidth() - 8 * dp;
+        if (total > room) { for (int i = 0; i < n; i++) ws[i] *= room / total; total = room; }
         // في العربية تبدأ الأشكال من اليمين فوق الحرف نفسه، وتمتد يسارًا
-        float left = arabic ? k.r.centerX() + cw / 2 - total : k.r.centerX() - cw / 2;
+        float left = arabic ? k.r.centerX() + ws[0] / 2 - total : k.r.centerX() - ws[0] / 2;
         if (!arabic && left + total > getWidth() - 4 * dp) left = k.r.right - total;
         left = Math.max(4 * dp, Math.min(getWidth() - 4 * dp - total, left));
-        float top = k.r.top - ch - 10 * dp;
+        float top = Math.max(2 * dp, k.r.top - ch - 10 * dp);
         p.altRects = new RectF[n];
+        float at = arabic ? left + total : left;
         for (int i = 0; i < n; i++) {
-            int slot = arabic ? n - 1 - i : i;
-            p.altRects[i] = new RectF(left + slot * cw, top, left + (slot + 1) * cw, top + ch);
+            if (arabic) at -= ws[i];
+            p.altRects[i] = new RectF(at, top, at + ws[i], top + ch);
+            if (!arabic) at += ws[i];
         }
         p.altSel = 0;
         // أقرب بديل إلى الإصبع يكون المختار أولًا
@@ -1786,7 +1978,7 @@ final class KeyboardView extends View {
             if (t != pressedTool && pressedTool != -1) { pressedTool = -1; cancelLong(p); invalidate(); }
             return;
         }
-        if (p.region != 0 || p.key == null) { p.lastX = x; return; }
+        if (p.region != 0 || p.key == null && p.glide == 0) { p.lastX = x; return; }
         if (p.alts != null) {
             for (int i = 0; i < p.altRects.length; i++) {
                 RectF r = p.altRects[i];
@@ -1794,19 +1986,33 @@ final class KeyboardView extends View {
             }
             return;
         }
-        Key k = p.key;
+        Key k = p.glide != 0 ? p.first : p.key;
         if (k.code == Layouts.SPACE) {
-            float step = 11 * dp;
-            if (!p.moved && Math.abs(x - p.downX) > 16 * dp) { p.moved = true; cancelLong(p); p.lastX = x; }
-            if (p.moved) {
-                while (x - p.lastX >= step) { svc.moveCursor(1); p.lastX += step; }
-                while (p.lastX - x >= step) { svc.moveCursor(-1); p.lastX -= step; }
+            // السحب على المسافة يمينًا أو يسارًا: تبديل اللغة فقط
+            if (!p.moved && Math.abs(x - p.downX) > 30 * dp && Math.abs(x - p.downX) > Math.abs(y - p.downY)) {
+                p.moved = true;
+                cancelLong(p);
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                svc.swipeLanguage();
+                slideIn(x > p.downX ? -1 : 1);
             }
             return;
         }
         if (k.code == Layouts.DEL) return;
         p.lastX = x;
         Key under = keyAt(x, y);
+        if (p.first != null && p.first.isLetter() && mode == MODE_KEYS && !p.longFired && moveSrc == null) {
+            p.track(x, y);
+            if (glideMove(p, x, y)) {
+                if (under != p.key) {
+                    if (p.key != null) { p.key.down = false; p.key.releasedAt = SystemClock.uptimeMillis(); }
+                    p.key = under;
+                    if (under != null) under.down = true;
+                }
+                invalidate();
+                return;
+            }
+        }
         if (under != k && !p.longFired && mode == MODE_KEYS && Math.hypot(x - p.downX, y - p.downY) > 12 * dp) {
             // انزلاق إلى مفتاح مجاور: يُعتمد ما تحت الإصبع عند الرفع
             cancelLong(p);
@@ -1824,6 +2030,47 @@ final class KeyboardView extends View {
         }
     }
 
+    /** يقرر معنى السحب على الحروف ويتابعه؛ يعيد false ما دام ضغطًا عاديًا. */
+    private boolean glideMove(Ptr p, float x, float y) {
+        float dx = x - p.downX, dy = y - p.downY;
+        if (p.glide == G_WORD) return true;
+        float lettersBottom = rows.get(rows.size() - 1).get(0).r.top;
+        boolean crossed = (y < p.first.r.top - 0.3f * rowH || y > p.first.r.bottom + 0.3f * rowH)
+                && y > keysRect.top && y < lettersBottom && p.downY < lettersBottom;
+        boolean canWord = !symbols && !numericOnly && Prefs.get(getContext(), Prefs.GLIDE);
+        if (canWord && crossed && (p.glide == 0 || SystemClock.uptimeMillis() - p.t0 < GLIDE_LOCK)) {
+            if (p.glide == G_CURSOR) svc.cursorCancel();
+            p.glide = G_WORD;
+            cancelLong(p);
+            return true;
+        }
+        if (p.glide == 0 && Math.abs(dx) > 0.9f * p.first.r.width() && Math.abs(dx) > 1.3f * Math.abs(dy)) {
+            p.glide = G_CURSOR;
+            p.gStart = x;
+            cancelLong(p);
+            svc.cursorStart();
+        }
+        if (p.glide != G_CURSOR) return false;
+        svc.cursorBy(Math.round((x - p.gStart) / (11 * dp)));
+        return true;
+    }
+
+    /** مراكز الحروف كما هي الآن على اللوحة، لمعرفة الكلمة من مسار الإصبع. */
+    private java.util.Map<Character, float[]> letterCenters() {
+        java.util.Map<Character, float[]> m = new java.util.HashMap<>();
+        for (List<Key> r : rows) for (Key k : r) if (k.isLetter() && k.text.length() == 1) {
+            m.put(k.text.charAt(0), new float[]{k.r.centerX(), k.r.centerY()});
+        }
+        return m;
+    }
+
+    /** بعد تبديل اللغة تنزلق الحروف الجديدة من جهة السحب. */
+    private void slideIn(int dir) {
+        long now = SystemClock.uptimeMillis();
+        for (List<Key> r : rows) for (Key k : r) { k.fromDx = dir * getWidth() * 0.22f; k.fromDy = 0; k.movedAt = now; }
+        invalidate();
+    }
+
     private void up(int id, float x, float y, boolean cancel) {
         Ptr p = ptrs.get(id);
         if (p == null) return;
@@ -1831,7 +2078,16 @@ final class KeyboardView extends View {
         cancelLong(p);
         if (p.repeatRun != null) h.removeCallbacks(p.repeatRun);
         if (!cancel) {
-            if (p.region == 1 && p.resizing) {
+            if (p.glide == G_CURSOR) {
+                refreshAfterCursor();
+            } else if (p.glide == G_WORD) {
+                float len = 0;
+                for (int i = 1; i < p.gn; i++) len += Math.hypot(p.gx[i] - p.gx[i - 1], p.gy[i] - p.gy[i - 1]);
+                Key last = keyAt(x, y);
+                // سحبة قصيرة إلى الحرف المجاور: تصحيح للمسة، لا كلمة
+                if (len < 1.5f * p.first.r.width()) { if (last != null && last.isLetter()) fire(last); }
+                else svc.onGlide(p.gx, p.gy, p.gn, letterCenters(), p.first.r.width(), shift > 0 && !arabic);
+            } else if (p.region == 1 && p.resizing) {
                 svc.saveScale(scale);
             } else if (p.region == 1) {
                 int t = slotTool(indexIn(toolRects, x, y));
@@ -1902,30 +2158,45 @@ final class KeyboardView extends View {
                         // رمز ⌨ يفتح أنماط ترتيب الحروف في شريط الاقتراحات
                         menuOpen = layoutMenu = true;
                         fontMenu = themeMenu = false;
+                    } else if (p.key.code == Layouts.PHRASE) {
+                        if (Phrases.EDIT.equals(s)) svc.editPhrase(p.key.arg); else svc.onPhrase(s);
                     } else svc.onText(shift > 0 && !arabic ? s.toUpperCase() : s);
                 } else if (p.longFired && !p.moved && p.key.code == Layouts.SHAPES && moveSrc != p.key) {
                     svc.onText("@.com");
                 } else if (!p.longFired && !p.moved && p.key.code != Layouts.DEL) {
                     if (p.key.split && p.downY > p.key.r.centerY()) svc.hideKeyboard();
+                    else if (p.key.code == CLIP && x < p.key.r.left + 34 * dp) svc.onClipPin(p.key.arg);
                     else fire(p.key);
                 }
             }
         } else {
             pressedTool = pressedSugg = pressedTash = pressedDig = -1;
             if (p.region == 5 && id == boardPtr) { curStroke = null; boardPtr = -1; }
+            if (p.glide == G_CURSOR) svc.cursorEnd();
         }
         release(p);
         if (popupOwner == p) popupOwner = null;
         invalidate();
     }
 
+    private void refreshAfterCursor() { svc.cursorEnd(); }
+
     private void fire(Key k) {
         if (k.code == Layouts.SHIFT) {
             long now = SystemClock.uptimeMillis();
-            if (shift == 0) shift = 1;
-            else if (shift == 1 && now - lastShiftTap < 400) shift = 2;
-            else shift = 0;
-            lastShiftTap = now;
+            // ضغطتان متتاليتان تثبّتان الحروف الكبيرة، أيًّا كانت حال السهم قبلهما
+            // (في أول الجملة يكون مفعّلًا تلقائيًا، فكانت الضغطتان تعيدانه حرفًا واحدًا)
+            if (shift == 2) {
+                shift = 0;
+                lastShiftTap = 0;
+                svc.shiftUnlocked(); // ضغطة واحدة: عودة إلى القواعد المعتادة
+            } else if (now - lastShiftTap < 450) {
+                shift = 2;
+                lastShiftTap = 0;
+            } else {
+                shift = shift == 0 ? 1 : 0;
+                lastShiftTap = now;
+            }
             invalidate();
             return;
         }
@@ -1943,7 +2214,7 @@ final class KeyboardView extends View {
         }
         if (k.code == Layouts.CAT) { emojiCat = k.arg; emojiPage = 0; rebuild(); return; }
         if (k.code == 1 || k.code == Layouts.HOST) return;
-        svc.onKey(k, k.text != null && shift > 0 && !arabic ? k.text.toUpperCase() : k.text);
+        svc.onKey(k, k.text != null && k.text.length() == 1 && shift > 0 && !arabic ? k.text.toUpperCase() : k.text);
     }
 
     private void cancelLong(Ptr p) {

@@ -1,0 +1,4 @@
+package android.content;
+public class Context{public Context getApplicationContext(){return this;}
+public static class A{public java.io.InputStream open(String s)throws java.io.IOException{return new java.io.FileInputStream(System.getProperty("assets")+"/"+s);}}
+public A getAssets(){return new A();} public java.io.File getFilesDir(){return new java.io.File("/tmp/wt/data");}}

@@ -35,7 +35,8 @@ final class CloudVoice {
     };
     private static final int RATE = 16000;
     private static final int FRAME = 320;                 // 20 ملّي ثانية
-    private static final int SILENCE_END_MS = 900;        // سكتة تنهي الجملة
+    /** السكتة التي تنهي المقطع: كلما طال الكلام كفت سكتة أقصر، فيصل النص عبارةً عبارة. */
+    private static int silenceEnd(int segMs) { return segMs < 2500 ? 600 : segMs < 5500 ? 340 : 200; }
     private static final int MAX_SEGMENT_MS = 9000;       // أطول قطعة تُرسل دفعة واحدة (كانت 25 ثانية فيتأخر النص أو لا يظهر)
     private static final int PREROLL_FRAMES = 15;         // 300 ملّي ثانية قبل بداية الكلام
 
@@ -44,7 +45,10 @@ final class CloudVoice {
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService sender = Executors.newSingleThreadExecutor();
+    // المقاطع تُرسل معًا ولا ينتظر أحدها الآخر، وتُكتب بترتيب نطقها
+    private final ExecutorService sender = Executors.newFixedThreadPool(3);
+    private int sent, wrote; // على الخيط الرئيسي وخيط التسجيل: sent للتسجيل فقط، وwrote للرئيسي فقط
+    private final java.util.HashMap<Integer, String[]> ready = new java.util.HashMap<>();
     private final Listener listener;
     private final String lang;
     private volatile boolean running;
@@ -68,6 +72,8 @@ final class CloudVoice {
         running = true;
         recorder = new Thread(() -> loop(r), "kiboardi-cloud-voice");
         recorder.start();
+        // يُفتح الاتصال بالخادم مع بداية الاستماع، فلا ينتظره أول مقطع
+        sender.execute(() -> warm(HOSTS[0]));
         status();
         return true;
     }
@@ -143,7 +149,7 @@ final class CloudVoice {
                 // السكتة نسبةً إلى علوّ الكلام نفسه أيضًا، لا إلى حدّ ثابت فقط
                 boolean speaking = voiced && rms > peak * 0.12;
                 if (speaking) { silentMs = 0; voicedMs += 20; } else silentMs += 20;
-                if (silentMs >= SILENCE_END_MS || segMs >= MAX_SEGMENT_MS) {
+                if (silentMs >= silenceEnd(segMs) || segMs >= MAX_SEGMENT_MS) {
                     if (voicedMs >= 200) send(seg.toByteArray()); // نتجاهل النقرات والأصوات العابرة
                     seg = null;
                 }
@@ -161,6 +167,7 @@ final class CloudVoice {
         if (failed) return;
         pending.incrementAndGet();
         status();
+        final int no = sent++;
         try {
             sender.execute(() -> {
                 String text = null, err = null;
@@ -174,32 +181,61 @@ final class CloudVoice {
                         if (e instanceof AuthException) break; // الرمز خطأ: لا فائدة من الخادم الآخر
                     }
                 }
-                final String t = text, e = err;
+                final String[] r = {text, err};
                 main.post(() -> {
                     pending.decrementAndGet();
-                    if (failed) return;
-                    if (e != null) {
-                        failed = true;
-                        running = false;
-                        listener.onFail(e);
-                        return;
-                    }
-                    if (t != null && !t.isEmpty()) { emptyInRow = 0; listener.onText(t); }
-                    else if (!running) {
-                        listener.onNotice("لم يُفهم الكلام، أعد الجملة بصوت أوضح");
-                    } else if (++emptyInRow >= 2) {
-                        // جملتان لم يرجع لهما نص: نكمل بالصوت المجاني بدل الوميض بلا كتابة
-                        failed = true;
-                        running = false;
-                        listener.onFail("empty");
-                        return;
-                    }
+                    ready.put(no, r);
+                    String[] x;
+                    while (!failed && (x = ready.remove(wrote)) != null) { wrote++; deliver(x[0], x[1]); }
                     status();
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
             pending.decrementAndGet();
         }
+    }
+
+    /** نتيجة مقطع حان دوره في الكتابة. */
+    private void deliver(String t, String e) {
+        if (e != null) {
+            failed = true;
+            running = false;
+            // ما وصل من المقاطع بعده يُكتب ولا يضيع
+            java.util.ArrayList<Integer> rest = new java.util.ArrayList<>(ready.keySet());
+            java.util.Collections.sort(rest);
+            for (int k : rest) { String[] x = ready.get(k); if (x[0] != null && !x[0].isEmpty()) listener.onText(x[0]); }
+            ready.clear();
+            listener.onFail(e);
+        } else if (t != null && !t.isEmpty()) {
+            emptyInRow = 0;
+            listener.onText(t);
+        } else if (!running) {
+            if (wrote == 1) listener.onNotice("لم يُفهم الكلام، أعد الجملة بصوت أوضح");
+        } else if (++emptyInRow >= 3) {
+            // مقاطع متتالية لم يرجع لها نص: نكمل بالصوت المجاني بدل الوميض بلا كتابة
+            failed = true;
+            running = false;
+            listener.onFail("empty");
+        }
+    }
+
+    /** طلب خفيف يفتح الاتصال المؤمَّن مسبقًا (الخادم يرفض GET فورًا فلا يُستهلك شيء من Google). */
+    private static void warm(String host) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(host).openConnection();
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(4000);
+            c.getResponseCode();
+            drain(c.getErrorStream());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void drain(InputStream in) throws java.io.IOException {
+        if (in == null) return;
+        byte[] b = new byte[1024];
+        while (in.read(b) > 0) { }
+        in.close();
     }
 
     private void failNow(String why) {
@@ -227,6 +263,7 @@ final class CloudVoice {
     private String post(String host, byte[] pcm) throws Exception {
         URL url = new URL(host + "?lang=" + URLEncoder.encode(lang, "UTF-8"));
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
+        boolean ok = false; // الاتصال الناجح يبقى مفتوحًا للمقطع التالي
         try {
             c.setConnectTimeout(8000);
             c.setReadTimeout(20000);
@@ -237,6 +274,7 @@ final class CloudVoice {
             c.setFixedLengthStreamingMode(pcm.length);
             try (OutputStream o = c.getOutputStream()) { o.write(pcm); }
             int code = c.getResponseCode();
+            if (code != 200) drain(c.getErrorStream());
             if (code == 401) throw new AuthException();
             if (code != 200) throw new Exception("http " + code);
             try (InputStream in = c.getInputStream()) {
@@ -244,10 +282,11 @@ final class CloudVoice {
                 byte[] buf = new byte[4096];
                 int r;
                 while ((r = in.read(buf)) > 0) b.write(buf, 0, r);
+                ok = true;
                 return new JSONObject(b.toString("UTF-8")).optString("text", "").trim();
             }
         } finally {
-            c.disconnect();
+            if (!ok) c.disconnect();
         }
     }
 }

@@ -58,6 +58,9 @@ public final class KiboardService extends InputMethodService {
         if (!Prefs.get(this, Prefs.CLIPS)) return;
         try {
             ClipData d = cm.getPrimaryClip();
+            // ما يعلّمه أندرويد أو التطبيق نصًا حساسًا (كلمات السر ورموز الدخول) لا يُحفظ في السجل
+            if (d != null && d.getDescription() != null && d.getDescription().getExtras() != null
+                    && d.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE", false)) return;
             if (d != null && d.getItemCount() > 0) {
                 CharSequence t = d.getItemAt(0).coerceToText(this);
                 if (t != null) clips.add(t.toString());
@@ -71,7 +74,8 @@ public final class KiboardService extends InputMethodService {
     @Override
     public void onCreate() {
         super.onCreate();
-        words = new Words(this);
+        Prefs.migrate(this);
+        words = Words.get(this);
         clips = new ClipStore(this);
         seenForget = Prefs.of(this).getLong("forget", 0);
         cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -86,6 +90,7 @@ public final class KiboardService extends InputMethodService {
         destroyRecognizer();
         hand.close();
         if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
+        bg.shutdown();
         words.save();
         super.onDestroy();
     }
@@ -122,6 +127,11 @@ public final class KiboardService extends InputMethodService {
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        lastEditAt = SystemClock.uptimeMillis();
+        selEnd = info.initialSelEnd;
+        undoFrom = lastGlide = null;
+        dropComposing();
+        watchOutside();
         // انتهت التجربة دون شراء: تظهر بطاقة الشراء مكان الحروف، مع زر للانتقال إلى لوحة أخرى
         if (!Unlock.active(this)) { if (!locked) { locked = true; setInputView(Paywall.keyboardCard(this)); } return; }
         if (locked) { locked = false; view = new KeyboardView(this); setInputView(wrap(view)); }
@@ -193,6 +203,8 @@ public final class KiboardService extends InputMethodService {
     @Override
     public void onUpdateSelection(int os, int oe, int ns, int ne, int cs, int ce) {
         super.onUpdateSelection(os, oe, ns, ne, cs, ce);
+        lastEditAt = SystemClock.uptimeMillis();
+        selEnd = ne;
         h.removeCallbacks(suggestTask);
         h.postDelayed(suggestTask, 60);
     }
@@ -216,12 +228,13 @@ public final class KiboardService extends InputMethodService {
         switch (k.code) {
             case Layouts.SPACE: space(ic); return;
             case Layouts.ENTER: enter(ic); return;
-            case Layouts.SYM: view.symbols = true; view.shapes = false; view.moreSymbols = false; view.rebuild(); return;
+            case Layouts.SYM: view.symbols = true; view.shapes = true; view.moreSymbols = false; view.rebuild(); return;
             case Layouts.SHAPES: view.symbols = true; view.shapes = true; view.moreSymbols = false; view.rebuild(); return;
             case Layouts.MORE: view.moreSymbols = !view.moreSymbols; view.rebuild(); return;
             case Layouts.ABC:
                 if (view.mode == KeyboardView.MODE_HAND) { view.symbols = false; closeHand(); return; }
-                view.symbols = false; view.shapes = false; view.moreSymbols = false; view.mode = KeyboardView.MODE_KEYS; view.rebuild();
+                toLetters();
+                view.rebuild();
                 refreshSuggestions();
                 return;
             case Layouts.LANG:
@@ -229,6 +242,7 @@ public final class KiboardService extends InputMethodService {
                 return;
             case Layouts.EMOJI: view.openMode(KeyboardView.MODE_EMOJI); return;
             case Layouts.SWITCH: onLongSpace(); return;
+            case Layouts.PHRASE: onPhrase(text); return;
             case Layouts.HOST: return; // الخانة الفارغة لا تكتب شيئًا
             case Layouts.CLEAR:
                 clips.clear(); view.clipPage = 0; view.rebuild(); view.flash("مُسحت الحافظة"); return;
@@ -244,19 +258,41 @@ public final class KiboardService extends InputMethodService {
         }
     }
 
+    /** عبارة من صف العبارات: تُفصل عن الكلمة التي قبلها بمسافة. */
+    void onPhrase(String s) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || TextUtils.isEmpty(s)) return;
+        CharSequence b = ic.getTextBeforeCursor(1, 0);
+        boolean sp = b != null && b.length() == 1 && Words.isWordChar(b.charAt(0)) && !"﴾".equals(s);
+        undoFrom = null;
+        autoSpaced = false;
+        ic.commitText((sp ? " " : "") + s, 1);
+    }
+
+    /** يفتح الإعدادات على خانة العبارة لتبديلها. */
+    void editPhrase(int i) {
+        startActivity(new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_FROM_KB, true).putExtra(MainActivity.EXTRA_PHRASE, i));
+    }
+
     /** كتابة حرف أو رمز أو علامة تشكيل. */
     void onText(String text) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        if (view.arabic) text = Layouts.mirror(text);
+        undoFrom = null;
+        String[] done = null;
         boolean punct = text.length() == 1 && ".,،؛;:!?؟)".indexOf(text.charAt(0)) >= 0;
         if (punct) {
-            learnLastWord(ic);
+            done = currentWords(ic);
             if (autoSpaced) {
                 CharSequence before = ic.getTextBeforeCursor(1, 0);
                 if (before != null && " ".contentEquals(before)) ic.deleteSurroundingText(1, 0);
             }
         }
         ic.commitText(text, 1);
+        if (done != null) afterWord(done, text);
         autoSpaced = false;
         if (view.shift == 1) { view.shift = 0; view.invalidate(); }
         if (punct) updateShift();
@@ -278,8 +314,20 @@ public final class KiboardService extends InputMethodService {
             updateShift();
             return;
         }
-        learnLastWord(ic);
-        ic.commitText(" ", 1);
+        String[] w = currentWords(ic);
+        undoFrom = null;
+        String full = privateField ? null : Shortcuts.find(this, w[0]);
+        if (full != null) {
+            // اختصار: تُكتب عبارته كاملة، والمسح مباشرة بعدها يعيد ما كُتب
+            ic.beginBatchEdit();
+            ic.deleteSurroundingText(w[0].length(), 0);
+            ic.commitText(full + " ", 1);
+            ic.endBatchEdit();
+            setUndo(w[0], full, false);
+        } else {
+            ic.commitText(" ", 1);
+            afterWord(w, " ");
+        }
         lastSpaceAt = now;
         autoSpaced = false;
         if (view.symbols && !view.numericOnly) { view.symbols = false; view.shapes = false; view.rebuild(); }
@@ -305,6 +353,7 @@ public final class KiboardService extends InputMethodService {
         autoSpaced = false;
         CharSequence sel = ic.getSelectedText(0);
         if (sel != null && sel.length() > 0) { ic.commitText("", 1); return; }
+        if (!word && undoLast(ic)) return;
         if (word) {
             CharSequence b = ic.getTextBeforeCursor(48, 0);
             if (b == null || b.length() == 0) return;
@@ -366,10 +415,20 @@ public final class KiboardService extends InputMethodService {
         if (ar != view.arabic) setLanguage(ar, false);
     }
 
+    /** السحب على المسافة. */
+    void swipeLanguage() { setLanguage(!view.arabic, true); }
+
+    /** واجهة الحروف دائمًا، لا الأشكال ولا السبورة ولا الوجوه. */
+    private void toLetters() {
+        view.symbols = false; view.shapes = false; view.moreSymbols = false; view.numericOnly = false;
+        if (view.mode == KeyboardView.MODE_HAND) { view.clearInk(); lastHand = null; handWrote = false; }
+        view.mode = KeyboardView.MODE_KEYS;
+    }
+
     private void setLanguage(boolean ar, boolean syncSystem) {
         view.arabic = ar;
         view.digitsArabic = digitsArabic(ar);
-        if (view.mode == KeyboardView.MODE_HAND) { view.clearInk(); hand.prepare(ar, handCb); }
+        toLetters();
         Prefs.setArabic(this, ar);
         view.shift = 0;
         view.rebuild();
@@ -418,11 +477,20 @@ public final class KiboardService extends InputMethodService {
         if (imm != null) imm.showInputMethodPicker();
     }
 
+    void onClipPin(int i) {
+        boolean on = clips.togglePin(i);
+        view.rebuild();
+        view.flash(on ? "ثُبّت النص ✓" : "أُلغي التثبيت");
+    }
+
     void onClipDelete(int i) {
         clips.remove(i);
         view.rebuild();
         view.flash("حُذف من الحافظة");
     }
+
+    /** بعد فك التثبيت: حرف كبير في أول الجملة وصغير في غيره. */
+    void shiftUnlocked() { updateShift(); }
 
     private void updateShift() {
         if (view == null || view.arabic || view.shift == 2) return;
@@ -472,11 +540,238 @@ public final class KiboardService extends InputMethodService {
         }
         CharSequence sel = ic.getSelectedText(0);
         if (sel != null && sel.length() > 0) { view.setSuggestions(Collections.emptyList()); return; }
+        // بعد الكتابة بالسحب يبقى الشريط على بدائل الكلمة نفسها
+        if (lastGlide != null) {
+            if (endsWith(ic, lastGlide + " ")) return;
+            lastGlide = null;
+        }
         String[] w = currentWords(ic);
         boolean ar = w[0].isEmpty() ? view.arabic : Words.isArabic(w[0]);
-        // بداية جملة: لا كلمة قبلها، أو قبلها علامة نهاية جملة
-        List<String> s = words.suggest(stripMarks(w[0]), stripMarks(w[1]), stripMarks(w[2]), ar);
-        view.setSuggestions(s);
+        // الحساب في الخلفية، فلا تتأخر الكتابة؛ ولا تُعرض إلا نتيجة آخر طلب
+        final int seq = ++suggestSeq;
+        final String a = stripMarks(w[0]), b = stripMarks(w[1]), c = stripMarks(w[2]);
+        run(() -> {
+            if (seq != suggestSeq) return;
+            List<String> r = words.suggest(a, b, c, ar);
+            h.post(() -> { if (seq == suggestSeq && view != null && view.mode == KeyboardView.MODE_KEYS) view.setSuggestions(r); });
+        });
+    }
+
+    private final java.util.concurrent.ExecutorService bg = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile int suggestSeq;
+
+    private void run(Runnable r) {
+        try { bg.execute(r); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
+
+    private static boolean endsWith(InputConnection ic, String s) {
+        CharSequence b = ic.getTextBeforeCursor(s.length(), 0);
+        return b != null && s.contentEquals(b);
+    }
+
+    // ———————————————————— التصحيح التلقائي ————————————————————
+
+    /** ما صُحّح آخر مرة: المسح مباشرة بعده يعيد undoFrom. */
+    private String undoFrom, undoTo;
+    private boolean undoTrust;
+
+    private void setUndo(String from, String to, boolean trust) { undoFrom = from; undoTo = to; undoTrust = trust; }
+
+    private boolean undoLast(InputConnection ic) {
+        if (lastGlide != null) {
+            // المسح بعد كلمة مكتوبة بالسحب يمسحها كاملة
+            String g = lastGlide + " ";
+            lastGlide = null;
+            if (endsWith(ic, g)) { ic.deleteSurroundingText(g.length(), 0); return true; }
+        }
+        if (undoFrom == null) return false;
+        String from = undoFrom, to = undoTo + " ";
+        undoFrom = null;
+        if (!endsWith(ic, to)) return false;
+        ic.beginBatchEdit();
+        ic.deleteSurroundingText(to.length(), 0);
+        ic.commitText(from + " ", 1);
+        ic.endBatchEdit();
+        if (undoTrust && canLearn()) words.trust(from); // أصرّ عليها، فلا تُصحّح مرة أخرى
+        view.flash("أُعيدت «" + from + "»");
+        return true;
+    }
+
+    /**
+     * بعد انتهاء كلمة (sep ما كُتب بعدها): تُصحّح إن كان فيها خطأ واضح، ثم تُتعلّم.
+     * الحساب في الخلفية، فإن سبق الكاتب وبدأ كلمة أخرى صُححت السابقة وبقي ما كتبه.
+     */
+    private void afterWord(String[] w, String sep) {
+        final String typed = w[0], word = stripMarks(typed), prev = stripMarks(w[1]), prev2 = stripMarks(w[2]);
+        if (word.length() < 2 || privateField || noSuggest) return;
+        final boolean fixOn = Prefs.get(this, Prefs.AUTOFIX) && word.equals(typed);
+        run(() -> {
+            final String fix = fixOn ? words.correct(word, prev, prev2) : null;
+            h.post(() -> {
+                boolean fixed = fix != null && applyFix(typed, fix, sep);
+                if (canLearn()) words.learn(prev2, prev, fixed ? fix : word);
+            });
+        });
+    }
+
+    private boolean applyFix(String typed, String fix, String sep) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || privateField) return false;
+        String mark = typed + sep;
+        CharSequence cs = ic.getTextBeforeCursor(mark.length() + 14, 0);
+        if (cs == null) return false;
+        String b = cs.toString();
+        int i = b.lastIndexOf(mark);
+        if (i < 0 || i > 0 && Words.isWordChar(b.charAt(i - 1))) return false;
+        String tail = b.substring(i + mark.length());
+        for (int k = 0; k < tail.length(); k++) if (!Words.isWordChar(tail.charAt(k)) && tail.charAt(k) != ' ') return false;
+        ic.beginBatchEdit();
+        ic.deleteSurroundingText(b.length() - i, 0);
+        ic.commitText(fix + sep + tail, 1);
+        ic.endBatchEdit();
+        if (" ".equals(sep) && tail.isEmpty()) setUndo(typed, fix, true);
+        view.flash("صُحّحت: " + fix);
+        return true;
+    }
+
+    // ———————————————————— الكتابة بالسحب المتصل ————————————————————
+
+    private String lastGlide;
+
+    void onGlide(float[] xs, float[] ys, int n, java.util.Map<Character, float[]> keys, float kw, boolean cap) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        String[] w = currentWords(ic);
+        // ما قبل السحبة: إن كانت كلمة غير مفصولة فهي السابقة
+        final String prev = stripMarks(w[0].isEmpty() ? w[1] : w[0]), prev2 = stripMarks(w[0].isEmpty() ? w[2] : w[1]);
+        final boolean ar = view.arabic, learnIt = canLearn();
+        run(() -> {
+            List<String> r = words.glide(xs, ys, n, keys, kw, prev, prev2, ar);
+            h.post(() -> {
+                InputConnection c = getCurrentInputConnection();
+                if (c == null || view == null) return;
+                if (r.isEmpty()) { view.flash("لم أتعرّف على الكلمة، اسحب على حروفها مرة أخرى"); return; }
+                if (cap) for (int i = 0; i < r.size(); i++) r.set(i, Character.toUpperCase(r.get(i).charAt(0)) + r.get(i).substring(1));
+                CharSequence b = c.getTextBeforeCursor(1, 0);
+                boolean sp = b != null && b.length() == 1 && Words.isWordChar(b.charAt(0));
+                undoFrom = null;
+                c.commitText((sp ? " " : "") + r.get(0) + " ", 1);
+                lastGlide = r.get(0);
+                autoSpaced = true;
+                suggestSeq++;
+                view.setSuggestions(new ArrayList<>(r.subList(1, r.size())));
+                if (view.shift == 1) view.shift = 0;
+                if (learnIt) words.learn(prev2, prev, r.get(0));
+                updateShift();
+            });
+        });
+    }
+
+    // ———————————————————— تحريك المؤشر بالسحب على صف الحروف ————————————————————
+
+    private int selEnd = -1, curBase, curPos, curFrom, curMax, curSteps;
+    private String curText;
+    private boolean curRtl;
+
+    void cursorStart() {
+        InputConnection ic = getCurrentInputConnection();
+        curText = null;
+        curSteps = 0;
+        if (ic == null) return;
+        ic.finishComposingText();
+        CharSequence sel = ic.getSelectedText(0);
+        if (sel != null && sel.length() > 0 && selEnd >= 0) ic.setSelection(selEnd, selEnd);
+        CharSequence b = ic.getTextBeforeCursor(4000, 0), a = ic.getTextAfterCursor(4000, 0);
+        if (b == null || a == null || selEnd < b.length()) return;
+        curText = b.toString() + a;
+        curBase = selEnd - b.length();
+        curPos = curFrom = b.length();
+        // لا يتحرك في الفراغ بعد آخر العبارة
+        curMax = curText.length();
+        while (curMax > 0 && Character.isWhitespace(curText.charAt(curMax - 1))) curMax--;
+        int s = curText.lastIndexOf('\n', Math.max(0, curPos - 1)) + 1, e = curText.indexOf('\n', curPos);
+        String par = curText.substring(Math.min(s, curPos), e < 0 ? curText.length() : e);
+        curRtl = view.arabic;
+        for (int i = 0; i < par.length(); i++) {
+            char ch = par.charAt(i);
+            if (Character.isLetter(ch)) { curRtl = Words.isArabic(String.valueOf(ch)); break; }
+        }
+    }
+
+    /** steps: عدد الخطوات منذ بداية السحب، موجبة إلى اليمين. المؤشر يتبع اتجاه الإصبع على الشاشة. */
+    void cursorBy(int steps) {
+        int d = steps - curSteps;
+        curSteps = steps;
+        InputConnection ic = getCurrentInputConnection();
+        if (d == 0 || ic == null) return;
+        if (curText == null) {
+            // التطبيق لا يعطي موضع المؤشر: أسهم الاتجاه، ولا نخرج عن النص
+            CharSequence b = ic.getTextBeforeCursor(1, 0), a = ic.getTextAfterCursor(40, 0);
+            boolean fwd = d > 0 != view.arabic;
+            if (fwd ? a == null || a.toString().trim().isEmpty() : b == null || b.length() == 0) return;
+            for (int i = Math.abs(d); i > 0; i--) moveCursor(d > 0 ? 1 : -1);
+            return;
+        }
+        int p = curPos, dir = d > 0 != curRtl ? 1 : -1;
+        for (int i = Math.abs(d); i > 0; i--) {
+            if (dir > 0 ? p >= curMax : p <= 0) break;
+            p += dir;
+            // الرموز المركبة من وحدتين لا يقف المؤشر في وسطها
+            if (p > 0 && p < curText.length() && Character.isLowSurrogate(curText.charAt(p))) p += dir;
+        }
+        if (p == curPos) return;
+        curPos = p;
+        ic.setSelection(curBase + p, curBase + p);
+    }
+
+    /** صار السحب كتابة كلمة: يعود المؤشر إلى مكانه. */
+    void cursorCancel() {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic != null && curText != null && curPos != curFrom) ic.setSelection(curBase + curFrom, curBase + curFrom);
+        curText = null;
+    }
+
+    void cursorEnd() { curText = null; undoFrom = null; refreshSuggestions(); }
+
+    // ———————————————————— إخفاء اللوحة عند الضغط خارج الكتابة ————————————————————
+
+    private long lastEditAt, outsideAt;
+    private boolean watching;
+    private final Runnable outsideCheck = () -> {
+        // لم يتغير نص ولا مؤشر ولا حقل منذ الضغطة: كانت في مساحة لا كتابة فيها
+        if (isInputViewShown() && lastEditAt < outsideAt && !(view != null && view.listening)) requestHideSelf(0);
+    };
+
+    /** نافذة اللوحة تُبلَّغ بكل ضغطة خارجها (دون موضعها ولا محتواها). */
+    private void watchOutside() {
+        if (watching || getWindow() == null) return;
+        android.view.Window win = getWindow().getWindow();
+        if (win == null || win.getCallback() == null) return;
+        watching = true;
+        win.addFlags(android.view.WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
+        final android.view.Window.Callback old = win.getCallback();
+        win.setCallback((android.view.Window.Callback) java.lang.reflect.Proxy.newProxyInstance(getClassLoader(),
+                new Class<?>[]{android.view.Window.Callback.class}, (proxy, m, args) -> {
+                    if ("dispatchTouchEvent".equals(m.getName()) && args != null && args[0] instanceof android.view.MotionEvent
+                            && ((android.view.MotionEvent) args[0]).getActionMasked() == android.view.MotionEvent.ACTION_OUTSIDE) onOutside();
+                    try { return m.invoke(old, args); }
+                    catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+                }));
+    }
+
+    private void onOutside() {
+        if (!Prefs.get(this, Prefs.OUTSIDE)) return;
+        outsideAt = SystemClock.uptimeMillis();
+        h.removeCallbacks(outsideCheck);
+        h.postDelayed(outsideCheck, 450);
+    }
+
+    /** ضغطة داخل حقل الكتابة نفسه، ولو لم يتحرك المؤشر. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onViewClicked(boolean focusChanged) {
+        super.onViewClicked(focusChanged);
+        lastEditAt = SystemClock.uptimeMillis();
     }
 
     private static String stripMarks(String s) {
@@ -492,6 +787,18 @@ public final class KiboardService extends InputMethodService {
     void onSuggestion(String word) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        undoFrom = null;
+        if (lastGlide != null && endsWith(ic, lastGlide + " ")) {
+            // بديل من بدائل السحب: يحل محل الكلمة المكتوبة
+            ic.beginBatchEdit();
+            ic.deleteSurroundingText(lastGlide.length() + 1, 0);
+            ic.commitText(word + " ", 1);
+            ic.endBatchEdit();
+            autoSpaced = true;
+            lastGlide = null;
+            refreshSuggestions();
+            return;
+        }
         String[] w = currentWords(ic);
         ic.beginBatchEdit();
         if (!w[0].isEmpty()) ic.deleteSurroundingText(w[0].length(), 0);
@@ -816,7 +1123,7 @@ public final class KiboardService extends InputMethodService {
             startActivity(i);
             return;
         }
-        if (CloudVoice.available() && startCloud()) return;
+        if (CloudVoice.available() && !Prefs.get(this, Prefs.FAST_VOICE) && startCloud()) return;
         startFreeVoice();
     }
 
@@ -840,6 +1147,21 @@ public final class KiboardService extends InputMethodService {
     private boolean readySeen;
     /** آخر نص جزئي ظهر؛ يُكتب إن انتهت الجولة بلا نتيجة نهائية (بعض الخدمات لا تعيدها بعد الإيقاف). */
     private String lastPartial;
+
+    /** الكلام يظهر في الحقل نفسه كلمةً كلمة أثناء النطق، ثم يثبت عند اكتمال الجملة. */
+    private boolean composing;
+
+    private void showLive(String s) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence b = composing ? null : ic.getTextBeforeCursor(1, 0);
+        if (!composing) liveSpace = b != null && b.length() == 1 && !Character.isWhitespace(b.charAt(0));
+        composing = true;
+        ic.setComposingText((liveSpace ? " " : "") + s, 1);
+    }
+    private boolean liveSpace;
+
+    private void dropComposing() { composing = false; lastPartial = null; }
 
     private void commitPartialIfAny() {
         String p = lastPartial;
@@ -927,9 +1249,9 @@ public final class KiboardService extends InputMethodService {
      */
     private void listenOnce() {
         if (!micOn) return;
-        destroyRecognizer();
         readySeen = false;
         lastPartial = null;
+        if (recognizer != null) { listen(); return; }
         ComponentName comp = svcIdx < services.size() ? services.get(svcIdx) : null;
         try {
             recognizer = comp != null ? SpeechRecognizer.createSpeechRecognizer(this, comp)
@@ -957,8 +1279,7 @@ public final class KiboardService extends InputMethodService {
                 // السكتة أو عدم فهم كلمة لا يوقف المايك: نعود للاستماع مباشرة
                 if (readySeen && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
                     freeFails = 0;
-                    destroyRecognizer();
-                    h.postDelayed(relisten, 150);
+                    h.postDelayed(relisten, 50);
                     return;
                 }
                 // أخطاء سريعة متكررة قبل أن يبدأ السماع: كانت تُعاد بصمت فيبقى المايك يومض بلا كتابة
@@ -989,16 +1310,25 @@ public final class KiboardService extends InputMethodService {
                 if (r != null && !r.isEmpty() && !TextUtils.isEmpty(r.get(0))) { lastPartial = null; commitSpoken(r.get(0)); }
                 else commitPartialIfAny();
                 freeFails = 0;
-                destroyRecognizer();
-                if (micOn) { view.setListening(true, ""); h.postDelayed(relisten, 100); }
-                else view.setListening(false, null);
+                // المتعرّف نفسه يبدأ الجملة التالية فورًا؛ كان يُغلق ويُنشأ من جديد فتضيع بداية الكلام
+                if (micOn) { view.setListening(true, ""); h.post(relisten); }
+                else { destroyRecognizer(); view.setListening(false, null); }
             }
             @Override public void onPartialResults(Bundle b) {
                 ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (r != null && !r.isEmpty() && !TextUtils.isEmpty(r.get(0))) { lastPartial = r.get(0); view.setListening(true, r.get(0)); }
+                if (r != null && !r.isEmpty() && !TextUtils.isEmpty(r.get(0))) {
+                    if (!micOn && lastPartial == null) return;
+                    lastPartial = r.get(0);
+                    showLive(lastPartial);
+                    view.setListening(micOn, micOn ? "🎙 أكتب ما تقول… المس هنا للإيقاف" : null);
+                }
             }
             @Override public void onEvent(int t, Bundle b) {}
         });
+        listen();
+    }
+
+    private void listen() {
         Intent in = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         in.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         String[] ls = LANGS[view.arabic ? 0 : 1];
@@ -1009,8 +1339,8 @@ public final class KiboardService extends InputMethodService {
         in.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
         // مهلة أطول للسكوت قبل أن تُعدّ الجملة منتهية (تحترمها بعض خدمات الكلام)
         // كان هنا «أقل طول 15 ثانية»، فبعض الخدمات لا تعيد النص إلا بعد 15 ثانية أو لا تعيده أبدًا
-        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
-        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
+        in.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
         view.setListening(true, "");
         try {
             recognizer.startListening(in);
@@ -1022,6 +1352,12 @@ public final class KiboardService extends InputMethodService {
     private void commitSpoken(String s) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null || TextUtils.isEmpty(s)) return;
+        if (composing) {
+            // يحل النص النهائي محل ما ظهر أثناء الكلام
+            composing = false;
+            ic.commitText((liveSpace ? " " : "") + s + " ", 1);
+            return;
+        }
         CharSequence before = ic.getTextBeforeCursor(1, 0);
         boolean needSpace = before != null && before.length() == 1 && !Character.isWhitespace(before.charAt(0));
         ic.commitText((needSpace ? " " : "") + s + " ", 1);

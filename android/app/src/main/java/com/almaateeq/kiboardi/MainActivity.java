@@ -38,6 +38,8 @@ public final class MainActivity extends Activity {
     static final String EXTRA_SWITCH = "switch_ime";
     /** فُتحت الإعدادات من ترس اللوحة أو من النتوء: يظهر زر «رجوع إلى الكتابة». */
     static final String EXTRA_FROM_KB = "from_kb";
+    /** رقم خانة العبارة المطلوب تبديلها. */
+    static final String EXTRA_PHRASE = "phrase";
     private boolean fromKb;
     private TextView backBar;
     /** فُتح التطبيق من النتوء: تظهر قائمة اللوحات، وبعد اختيار كيبوردي يعود المستخدم إلى ما كان فيه. */
@@ -50,7 +52,7 @@ public final class MainActivity extends Activity {
     private TextView[] stepState = new TextView[3];
     private int animIndex;
     private final Swatch[] swatches = new Swatch[4];
-    private static final int PICK_FONT = 11;
+    private static final int PICK_FONT = 11, SAVE_WORDS = 12, OPEN_WORDS = 13;
     private TextView fontBtn;
 
     private String fontLabel() {
@@ -65,6 +67,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if ((code == SAVE_WORDS || code == OPEN_WORDS) && result == RESULT_OK && data != null && data.getData() != null) {
+            wordsFile(code == SAVE_WORDS, data.getData());
+            return;
+        }
         if (code != PICK_FONT || result != RESULT_OK || data == null || data.getData() == null) return;
         String display = null;
         try (android.database.Cursor cur = getContentResolver().query(data.getData(),
@@ -116,6 +122,7 @@ public final class MainActivity extends Activity {
         build();
         if (getIntent().getBooleanExtra(EXTRA_ASK_MIC, false)) askMic();
         if (getIntent().getBooleanExtra(EXTRA_SWITCH, false)) switchStage = 1;
+        if (b == null) phraseFrom(getIntent());
         FloatService.startIfEnabled(this);
     }
 
@@ -125,6 +132,32 @@ public final class MainActivity extends Activity {
         if (i.getBooleanExtra(EXTRA_ASK_MIC, false)) askMic();
         if (i.getBooleanExtra(EXTRA_SWITCH, false)) { switchStage = 1; if (hasWindowFocus()) onWindowFocusChanged(true); }
         fromKb = i.getBooleanExtra(EXTRA_FROM_KB, false);
+        phraseFrom(i);
+    }
+
+    private void phraseFrom(Intent i) {
+        int n = i.getIntExtra(EXTRA_PHRASE, -1);
+        if (n >= 0 && n < Phrases.N) phraseForm(n);
+    }
+
+    private void phrasesDialog() {
+        String[] rows = new String[Phrases.N];
+        for (int i = 0; i < rows.length; i++) rows[i] = (i + 1) + ".  " + Phrases.text(this, i);
+        dialog("عبارات صفحة الأشكال: المس الخانة لتبديلها")
+                .setItems(rows, (d, i) -> phraseForm(i)).setNegativeButton("إغلاق", null).show();
+    }
+
+    private void phraseForm(int i) {
+        EditText e = field("رمز أو عبارة", Phrases.text(this, i));
+        dialog("الخانة " + (i + 1) + " من اليمين").setView(form(e))
+                .setPositiveButton("احفظ", (d, k) -> {
+                    String t = e.getText().toString().trim();
+                    if (t.isEmpty()) { Toast.makeText(this, "الخانة لا تبقى فارغة", Toast.LENGTH_SHORT).show(); return; }
+                    if (!t.equals(Phrases.text(this, i))) Phrases.set(this, i, t);
+                    Toast.makeText(this, "حُفظت العبارة ✓", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("أعد الأصل", (d, k) -> Phrases.reset(this, i))
+                .setNegativeButton("إلغاء", null).show();
     }
 
     /** يرجع إلى التطبيق الذي كنت تكتب فيه، واللوحة تظهر من جديد. */
@@ -397,8 +430,13 @@ public final class MainActivity extends Activity {
         LinearLayout opts = card();
         toggle(opts, "الاهتزاز عند الضغط", null, Prefs.VIBRATE);
         toggle(opts, "صوت الضغط", null, Prefs.SOUND);
+        toggle(opts, "تصحيح تلقائي", "يصحّح الكلمة عند المسافة، والمسح مباشرة بعدها يعيد ما كتبته", Prefs.AUTOFIX);
+        toggle(opts, "الكتابة بالسحب المتصل", "مرّر إصبعك على حروف الكلمة دون رفعه، منتقلًا بين الصفوف", Prefs.GLIDE);
+        toggle(opts, "إخفاء اللوحة عند الضغط خارج الكتابة", "الضغط أو التمرير في مساحة لا كتابة فيها يُنزل اللوحة", Prefs.OUTSIDE);
+        if (CloudVoice.available())
+            toggle(opts, "صوت فوري بدل صوت Google الدقيق", "يظهر الكلام كلمة كلمة أثناء النطق، بلا علامات ترقيم", Prefs.FAST_VOICE);
         toggle(opts, "تعلّم كلماتي", "تُحفظ على هاتفك فقط، ولا تُحفظ في حقول كلمات المرور", Prefs.LEARN);
-        toggle(opts, "سجل الحافظة", "آخر 20 نصًا نسختها، من زر الحافظة في الشريط", Prefs.CLIPS);
+        toggle(opts, "سجل الحافظة", "آخر 20 نصًا نسختها، وما تثبّته منها، بالضغط المطوّل على زر اللصق. لا تُحفظ فيه كلمات السر المنسوخة من تطبيقاتها", Prefs.CLIPS);
         floatTabRow(opts);
         addCard(opts);
         TextView resetH = button("أعد ارتفاع اللوحة إلى أصله", 0xFF3D2C1B, CREAM);
@@ -415,6 +453,24 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "عاد ترتيب الحروف والأزرار إلى أصله", Toast.LENGTH_SHORT).show();
         });
         add(resetOrder);
+
+        section("كلماتي واختصاراتي");
+        TextView sc = button("الاختصارات: كلمة قصيرة تكتب عبارة", 0xFF3D2C1B, CREAM);
+        sc.setOnClickListener(v -> shortcutsDialog());
+        add(sc);
+        TextView ph = button("عبارات صفحة الأشكال: صلى الله عليه وآله وسلم، (ع)، ﷽…", 0xFF3D2C1B, CREAM);
+        ph.setOnClickListener(v -> phrasesDialog());
+        add(ph);
+        TextView lw = button("الكلمات التي تعلّمتها: عرض وحذف وإضافة", 0xFF3D2C1B, CREAM);
+        lw.setOnClickListener(v -> wordsDialog());
+        add(lw);
+        TextView sv1 = button("احفظ كلماتي واختصاراتي في ملف", 0xFF3D2C1B, CREAM);
+        sv1.setOnClickListener(v -> openFile(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .putExtra(Intent.EXTRA_TITLE, "kiboardi-words.txt"), SAVE_WORDS));
+        add(sv1);
+        TextView ld = button("استعد كلماتي من ملف", 0xFF3D2C1B, CREAM);
+        ld.setOnClickListener(v -> openFile(new Intent(Intent.ACTION_OPEN_DOCUMENT), OPEN_WORDS));
+        add(ld);
 
         section("جرّب الكتابة");
         EditText test = new EditText(this);
@@ -433,10 +489,11 @@ public final class MainActivity extends Activity {
 
         section("شريط الأدوات");
         TextView help = text("🎤 المايك   ↶ تراجع   ↷ إعادة   ⧉ نسخ (مطوّلًا: قص)   📋 لصق   ⬚ تحديد الكل   🗒 الحافظة   حَ التشكيل   ⚙ الإعدادات   ⌄ اضغطه لطيّ اللوحة وفردها، واسحبه إلى الأعلى أو الأسفل لتكبيرها وتصغيرها\n"
-                + "زر اللغة يمين المسافة مكتوب عليه EN أو عربي. "
+                + "اسحب على المسافة يمينًا أو يسارًا لتبديل اللغة؛ عليها كرة اللغة وEN أو عربي. "
                 + "والنقاط الثلاث ⋯ في شريط الكلمات تختار ما يظهر فوق الحروف: الحركات، أو الهمزات (أ إ آ ء ئ ؤ ٱ)، أو الأرقام، أو بلا شريط، و«خ» لاختيار خط الحروف: تجوال أو القاهرة أو النسخ، أو المركزي، أو ما أضفته من هاتفك مثل فاطمة وقمرة. "
-                + "اسحب إصبعك على المسافة لتحريك المؤشر، واضغط عليها مطوّلًا لتبديل لوحة المفاتيح. "
-                + "واضغط مطوّلًا على الحرف لترى أشكاله: ا ← أ إ آ، وي ← ئ ى، ول ← لا.", 14, medium, 0xD9FFF3DC);
+                + "مرّر إصبعك أفقيًا على صف الحروف دون رفعه ليتحرك المؤشر داخل النص، وانتقل بين الصفوف من أول السحب لتكتب كلمة كاملة. "
+                + "زر النقطة: الضغط المطوّل يكتب : ونصفه الأسفل يُنزل اللوحة. وزر .com: الضغط المطوّل يكتب @. "
+                + "واضغط مطوّلًا على الحرف لترى أشكاله: ا ← أ إ آ، وي ← ى ئ، ول ← لا.", 14, medium, 0xD9FFF3DC);
         help.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
         help.setLineSpacing(4 * dp, 1f);
         LinearLayout hc = card();
@@ -447,7 +504,7 @@ public final class MainActivity extends Activity {
         forget.setOnClickListener(v -> {
             // تحذف الملف، وتمسح اللوحة ما في ذاكرتها عند فتحها القادم
             Prefs.of(this).edit().putLong("forget", System.currentTimeMillis()).apply();
-            new java.io.File(getFilesDir(), "learned.txt").delete();
+            Words.get(this).forgetAll();
             Toast.makeText(this, "مُسحت الكلمات المحفوظة", Toast.LENGTH_SHORT).show();
         });
         add(forget);
@@ -472,9 +529,122 @@ public final class MainActivity extends Activity {
 
         aboutSection();
 
-        TextView credit = text("قاموس الكلمات من مشروع wordfreq (رخصة CC BY-SA 4.0)، والخطوط تجوال والقاهرة ونوتو نسخ والمركزي Markazi Text (رخصة OFL).", 12, medium, 0x80FFF3DC);
+        TextView credit = text("قاموس الكلمات من مشروع wordfreq (رخصة CC BY-SA 4.0)، والخطوط تجوال والقاهرة ونوتو نسخ والمركزي Markazi Text، ورسم علامة الريال من Saudi Riyal Font (رخصة OFL).", 12, medium, 0x80FFF3DC);
         credit.setGravity(Gravity.CENTER);
         add(credit);
+    }
+
+    private void openFile(Intent i, int code) {
+        try { startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE).setType(code == SAVE_WORDS ? "text/plain" : "*/*"), code); }
+        catch (Exception e) { Toast.makeText(this, "لم يُفتح مدير الملفات", Toast.LENGTH_SHORT).show(); }
+    }
+
+    /** ملف واحد للكلمات المتعلَّمة والاختصارات: السطر الذي أوله s اختصار. */
+    private void wordsFile(boolean save, android.net.Uri u) {
+        try {
+            if (save) {
+                try (java.io.OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
+                    Words.get(this).write(o);
+                    StringBuilder b = new StringBuilder();
+                    for (java.util.Map.Entry<String, String> e : Shortcuts.all(this).entrySet())
+                        b.append("s\t").append(e.getKey()).append('\t').append(e.getValue().replace("\n", "\\n")).append('\n');
+                    o.write(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                Toast.makeText(this, "حُفظت كلماتك واختصاراتك ✓", Toast.LENGTH_LONG).show();
+                return;
+            }
+            java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
+            try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    all.write(buf, 0, n);
+                    if (all.size() > 8_000_000) throw new java.io.IOException();
+                }
+            }
+            int words = Words.get(this).read(new java.io.ByteArrayInputStream(all.toByteArray())), cuts = 0;
+            for (String l : all.toString("UTF-8").split("\n")) {
+                String[] p = l.split("\t", 3);
+                if (p.length == 3 && "s".equals(p[0]) && !p[1].isEmpty()) { Shortcuts.put(this, p[1], p[2].replace("\\n", "\n")); cuts++; }
+            }
+            Words.get(this).markDirty();
+            Words.get(this).save();
+            Toast.makeText(this, words + cuts == 0 ? "ليس في هذا الملف كلمات من كيبوردي"
+                    : "استُعيدت " + words + " كلمة و" + cuts + " اختصار ✓", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, save ? "تعذّر حفظ الملف" : "تعذّر فتح الملف", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private EditText field(String hint, String val) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setText(val);
+        e.setTypeface(medium);
+        e.setTextSize(16);
+        e.setTextColor(CREAM);
+        e.setHintTextColor(0x99FFF3DC);
+        e.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_RTL);
+        return e;
+    }
+
+    private LinearLayout form(View... vs) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        int p = (int) (20 * dp);
+        l.setPadding(p, p / 2, p, 0);
+        for (View v : vs) l.addView(v);
+        return l;
+    }
+
+    private android.app.AlertDialog.Builder dialog(String title) {
+        return new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title);
+    }
+
+    private void shortcutsDialog() {
+        final java.util.ArrayList<java.util.Map.Entry<String, String>> l = new java.util.ArrayList<>(Shortcuts.all(this).entrySet());
+        String[] rows = new String[l.size()];
+        for (int i = 0; i < rows.length; i++) rows[i] = l.get(i).getKey() + "  ←  " + l.get(i).getValue();
+        dialog(rows.length == 0 ? "لا اختصارات بعد" : "الاختصارات: المس اختصارًا لتعديله")
+                .setItems(rows, (d, i) -> shortcutForm(l.get(i).getKey(), l.get(i).getValue()))
+                .setPositiveButton("أضف اختصارًا", (d, i) -> shortcutForm("", ""))
+                .setNegativeButton("إغلاق", null).show();
+    }
+
+    private void shortcutForm(String word, String full) {
+        EditText a = field("الاختصار، مثل: سل", word), b = field("العبارة الكاملة", full);
+        a.setSingleLine();
+        android.app.AlertDialog.Builder x = dialog(word.isEmpty() ? "اختصار جديد" : "تعديل الاختصار").setView(form(a, b))
+                .setPositiveButton("احفظ", (d, i) -> {
+                    String w = a.getText().toString().trim(), t = b.getText().toString().trim();
+                    boolean ok = !w.isEmpty() && !t.isEmpty();
+                    // الاختصار كلمة واحدة من حروف، لأن اللوحة تتعرّف عليه عند المسافة
+                    for (int k = 0; k < w.length(); k++) ok &= Words.isWordChar(w.charAt(k));
+                    if (!ok) { Toast.makeText(this, "اكتب اختصارًا من حروف فقط بلا مسافات، ومعه عبارته", Toast.LENGTH_LONG).show(); return; }
+                    if (!word.isEmpty() && !word.equals(w)) Shortcuts.remove(this, word);
+                    Shortcuts.put(this, w, t);
+                    shortcutsDialog();
+                }).setNegativeButton("إلغاء", null);
+        if (!word.isEmpty()) x.setNeutralButton("احذف", (d, i) -> { Shortcuts.remove(this, word); shortcutsDialog(); });
+        x.show();
+    }
+
+    private void wordsDialog() {
+        final java.util.List<String> l = Words.get(this).learnedWords();
+        dialog(l.isEmpty() ? "لم تتعلّم اللوحة كلمات بعد" : "المس الكلمة لحذفها (" + l.size() + ")")
+                .setItems(l.toArray(new String[0]), (d, i) -> dialog("حذف «" + l.get(i) + "»؟")
+                        .setPositiveButton("احذف الكلمة", (e, k) -> { Words.get(this).forget(l.get(i)); Words.get(this).save(); wordsDialog(); })
+                        .setNegativeButton("إلغاء", (e, k) -> wordsDialog()).show())
+                .setPositiveButton("أضف كلمة", (d, i) -> {
+                    EditText a = field("كلمة أو اسم لا يُصحَّح", "");
+                    a.setSingleLine();
+                    dialog("إضافة كلمة").setView(form(a)).setPositiveButton("أضف", (e, k) -> {
+                        Words.get(this).trust(a.getText().toString());
+                        Words.get(this).save();
+                        wordsDialog();
+                    }).setNegativeButton("إلغاء", null).show();
+                })
+                .setNegativeButton("إغلاق", null).show();
     }
 
     private void step(int i, String title, String body, String action, View.OnClickListener l) {
@@ -572,9 +742,11 @@ public final class MainActivity extends Activity {
         f.add(new String[]{"ً", "تشكيل وهمزات بلمسة", "صف كامل للحركات والتنوين والشدة والسكون، وصف للهمزات أ إ آ ء ٱ."});
         f.add(new String[]{"🔊", "يقرأ لك ما كتبت", "«اقرأ» تنطق النص المحدد أو نص الحقل كله بصوت واضح."});
         f.add(new String[]{"🧠", "اقتراحات تتعلّمك", "تتعلم كلماتك وتتطور معك، وتبقى على هاتفك وحده فلا تُرسل إلى أي مكان."});
-        f.add(new String[]{"📋", "حافظة وأدوات تحرير", "آخر 20 نصًّا نسخته، والتراجع والإعادة، والنسخ والقص واللصق وتحديد الكل في الشريط."});
+        f.add(new String[]{"📋", "حافظة وأدوات تحرير", "آخر 20 نصًّا نسخته مع تثبيت ما تحتاجه، والتراجع والإعادة، والنسخ والقص واللصق وتحديد الكل في الشريط."});
         f.add(new String[]{"🎨", "خطوط وألوان عربية", "خطوط عربية جميلة تختارها للمفاتيح، وأربعة أشكال ذهبية وخضراء للنهار والليل."});
-        f.add(new String[]{"👆", "تحكّم بالسحب", "اسحب على المسافة لتحريك المؤشر بدقة، وانزلق بين الحروف للكتابة السريعة."});
+        f.add(new String[]{"✅", "تصحيح يفهم العربية", "يصحّح الخطأ الواضح عند المسافة ويعرض أقرب الكلمات، ولا يغيّر الكلمات الموصولة بالسوابق واللواحق."});
+        f.add(new String[]{"⚡", "اختصاراتك", "كلمة قصيرة تختارها تكتب عبارة كاملة عند المسافة."});
+        f.add(new String[]{"👆", "تحكّم بالسحب", "مرّر إصبعك على صف الحروف فيتحرك المؤشر داخل النص، وبين الصفوف فتُكتب الكلمة كاملة، وعلى المسافة فتتبدّل اللغة."});
         for (String[] x : f) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);

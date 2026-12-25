@@ -9,7 +9,11 @@ final class Layouts {
     static final int SHIFT = -1, DEL = -2, ENTER = -3, SYM = -4, LANG = -5, SPACE = -6,
             ABC = -7, MORE = -8, EMOJI = -9, SWITCH = -20, PREV = -10, NEXT = -11, CLEAR = -12, CAT = -13,
             HOST = -21, // خانة فارغة تستضيف الحرف المنقول
+            PHRASE = -23, // عبارة من صف العبارات فوق الأشكال
             SHAPES = -22; // زر الأشكال: يفتح صفحة الرموز التي اختارها المستخدم
+
+    /** علامة الريال السعودي المعتمدة (يونيكود U+20C1)، وتُرسم على الزر بخطها المرفق. */
+    static final String RIYAL = "\u20C1";
 
     static final class Key {
         final String label;   // ما يُرسم
@@ -40,13 +44,11 @@ final class Layouts {
     static Key host(float w) { return new Key("", null, HOST, w); }
 
     /**
-     * ترتيب لوحة ويندوز العربية (Arabic 101): ض…د في الصف الأول، وش…ط في الثاني، و«لا» زر مستقل،
-     * والذال في أول الصف الثالث. أول ما يظهر بالضغط المطوّل هو حرف Shift في ويندوز، ثم الرقم، ثم بقية الأشكال.
+     * الترتيب الافتراضي كما في صورة المستخدم: عشرة أزرار متساوية في كل صف من صفوف الحروف،
+     * والمسح آخر الصف الثالث. أول ما يظهر بالضغط المطوّل هو حرف Shift في ويندوز، ثم الرقم، ثم بقية الأشكال.
      */
     static List<List<Key>> arabic() {
         List<List<Key>> rows = new ArrayList<>();
-        // ترتيب الحروف كما في الصورة التي أرسلها: ثلاثة صفوف بعرض الشاشة كاملًا.
-        // كل حرف يحمل معه رمز Shift في ويندوز، والأرقام على الصف الأول بالترتيب.
         List<Key> a = new ArrayList<>();
         a.add(k("ض", "\u064E", "١", "1"));
         a.add(k("ص", "\u064B", "٢", "2"));
@@ -62,7 +64,7 @@ final class Layouts {
         List<Key> b = new ArrayList<>();
         b.add(k("ش", "\u0650"));
         b.add(k("س", "\u064D"));
-        b.add(k("ي", "]", "ئ", "ى", "ی"));
+        b.add(k("ي", "ى", "ئ", "]"));
         b.add(k("ب", "[", "پ"));
         b.add(k("ل", "لأ", "لا", "لإ", "لآ"));
         b.add(k("ا", "أ", "إ", "آ", "ء", "ٱ"));
@@ -71,11 +73,8 @@ final class Layouts {
         b.add(k("م", "/"));
         b.add(k("ك", ":", "گ", "ک"));
         rows.add(b);
-        // الصف الثالث: زر الأشكال في أقصى اليسار، ثم الحروف مزاحة خانة إلى اليمين،
-        // وحُذف حرف ى من مكانه (يبقى في الضغط المطوّل على ي)
+        // حرف ى بلا زر مستقل: مكانه الضغط المطوّل على ي
         List<Key> c = new ArrayList<>();
-        // زر واحد عليه ‎@.com‎: الضغطة تفتح الأشكال، والضغط المطوّل يكتب ‎@.com‎
-        c.add(new Key("@.com", "@.com", SHAPES, 2.5f));
         c.add(k("ظ", "؟"));
         c.add(k("ط", "\""));
         c.add(k("ذ", "\u0651"));
@@ -87,28 +86,53 @@ final class Layouts {
         c.add(k("ة", "’", "ه", "ء"));
         c.add(f("", DEL, 1f));
         rows.add(c);
-        List<Key> s = new ArrayList<>();
-        // الركن الأيسر: تبديل اللوحات المثبتة (يوافق زر هونور تحته)، ثم الرموز، ثم الفاصلة وعليها النقطة
-        s.add(f("", SWITCH, 1.5f));
-        s.add(f("#؟", SYM, 1f));
-        s.add(k("،", ".", "؛", "؟", "!", ",", ":", "\""));
-        s.add(f("العربية", SPACE, 3.25f));
-        s.add(f("", LANG, 1.5f));
-        s.add(host(1.25f));
-        s.add(f("", ENTER, 2.5f));
-        rows.add(s);
+        rows.add(bottom(true));
         return rows;
+    }
+
+    /** الصف الأخير في لوحة الحروف. اللغة تتبدّل بالسحب على المسافة، ومكان زرها القديم ‎.com‎. */
+    private static List<Key> bottom(boolean ar) {
+        List<Key> s = new ArrayList<>();
+        s.add(f("", SWITCH, 1.1f));
+        s.add(f(ar ? "#؟" : "#?", SYM, 1.15f));
+        s.add(ar ? k("،", "؛", "؟", "!", ",", ":", "\"") : k(",", "?", "!", "'", "\"", ":", ";", "-"));
+        s.get(2).w = 0.9f;
+        s.add(f("", SPACE, 3.2f));
+        Key com = k(".com", "@");
+        com.w = 1.2f;
+        s.add(com);
+        // النصف الأعلى نقطة (والضغط المطوّل «:»)، والنصف الأسفل يُنزل اللوحة
+        Key dot = k(".", ":");
+        dot.split = true;
+        s.add(dot);
+        s.add(f("", ENTER, 1.45f));
+        return s;
+    }
+
+    /**
+     * الأقواس وما يشبهها يعكسها النص العربي عند عرضها، فيُكتب المقابل
+     * ليظهر في النص الشكل نفسه المرسوم على الزر.
+     */
+    static String mirror(String s) {
+        if (s == null || s.length() != 1) return s;
+        String m = "()[]{}<>«»";
+        int i = m.indexOf(s.charAt(0));
+        return i < 0 ? s : String.valueOf(m.charAt(i ^ 1));
     }
 
     // ———————————————— أنماط ترتيب الحروف ————————————————
     static final String LAYOUT_KEY = "⌨"; // يظهر في الضغط المطوّل على ل وk ليفتح الأنماط
-    static final String[] AR_IDS = {"iphone", "windows", "android", "abc"};
-    static final String[] AR_NAMES = {"آيفون", "ويندوز", "أندرويد", "أبجدي"};
+    static final String[] AR_IDS = {"main", "iphone", "windows", "android", "abc"};
+    static final String[] AR_NAMES = {"كيبوردي", "آيفون", "ويندوز", "أندرويد", "أبجدي"};
     static final String[] EN_IDS = {"qwerty", "azerty", "qwertz", "dvorak", "colemak", "abc"};
     static final String[] EN_NAMES = {"QWERTY", "AZERTY", "QWERTZ", "Dvorak", "Colemak", "ABC"};
 
     private static String[][] arPreset(String id) {
         switch (id) {
+            case "iphone": return new String[][]{
+                    {"ض", "ص", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج"},
+                    {"ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك"},
+                    {"ظ", "ط", "ذ", "د", "ز", "ر", "و", "ة", "ث"}};
             case "windows": return new String[][]{
                     {"ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "د"},
                     {"ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط"},
@@ -120,7 +144,7 @@ final class Layouts {
             case "abc": return new String[][]{
                     {"ا", "ب", "ت", "ث", "ج", "ح", "خ", "د", "ذ", "ر"},
                     {"ز", "س", "ش", "ص", "ض", "ط", "ظ", "ع", "غ", "ف"},
-                    {"ق", "ك", "ل", "م", "ن", "ه", "و", "ي", "ة", "ى"}};
+                    {"ق", "ك", "ل", "م", "ن", "ه", "و", "ي", "ة", "ئ"}};
             default: return null;
         }
     }
@@ -164,6 +188,7 @@ final class Layouts {
                 x.alts = alts.containsKey(l) ? alts.get(l) : extraAlts(l);
                 r.add(x);
             }
+            if (!ar && i == 1 && r.size() == 9) r.add(k("@"));
             if (i == 2) r.add(f("", DEL, ar ? 1f : 1.5f));
             rows.add(r);
         }
@@ -201,7 +226,7 @@ final class Layouts {
         return rows;
     }
 
-    /** صفحة الأشكال: الرموز التي حدّدها المستخدم من صورتيه، ومعها ‎@.com‎. */
+    /** صفحة الأشكال: الرموز التي حدّدها المستخدم من صورتيه، بلا أرقام لأن صفها ثابت فوق الحروف. */
     static List<List<Key>> shapes(boolean arabic) {
         List<List<Key>> rows = new ArrayList<>();
         String[][] r = {
@@ -214,15 +239,25 @@ final class Layouts {
             if (i == 2) row.add(f("", DEL, 1.5f));
             rows.add(row);
         }
+        // بقية الرموز بالضغط المطوّل على أقربها
+        alt(rows.get(0), "@", "©", "®", "™");
+        alt(rows.get(0), "$", RIYAL, "﷼", "£", "€", "¥");
+        alt(rows.get(0), "*", "•", "✓", "¶");
+        alt(rows.get(0), "+", "√", "π", "∆");
+        alt(rows.get(0), "-", "–", "—", "…");
+        alt(rows.get(2), "^", "°");
+        alt(rows.get(2), "\"", "«", "»");
+        alt(rows.get(2), ";", "؛");
         List<Key> s = new ArrayList<>();
-        s.add(f("", SWITCH, 1.25f));
-        s.add(f(arabic ? "أبج" : "ABC", ABC, 1.25f));
+        s.add(f("", SWITCH, 1.1f));
+        s.add(f(arabic ? "أبج" : "ABC", ABC, 1.15f));
+        s.add(f("=\\<", MORE, 1.15f));
         s.add(k("/"));
         s.add(k("؟", "?"));
-        s.add(f(arabic ? "العربية" : "English", SPACE, 2.5f));
-        s.add(k("."));
-        s.add(new Key("@.com", "@.com", 0, 1.5f));
-        s.add(f("", ENTER, 1.75f));
+        s.add(f("", SPACE, 2.5f));
+        s.add(k(".", ":"));
+        s.add(new Key("@.com", "@.com", 0, 1.2f));
+        s.add(f("", ENTER, 1.4f));
         rows.add(s);
         return rows;
     }
@@ -258,6 +293,7 @@ final class Layouts {
         alt(b, "j", "+");
         alt(b, "k", "(");
         alt(b, "l", ")");
+        b.add(k("@")); // الصف الثاني تسعة أحرف، فالخانة العاشرة لـ@، و‎.com‎ في الصف الأخير
         rows.add(b);
         List<Key> c = new ArrayList<>();
         c.add(f("", SHIFT, 1.5f));
@@ -271,15 +307,7 @@ final class Layouts {
         alt(c, "m", "?");
         c.add(f("", DEL, 1.5f));
         rows.add(c);
-        List<Key> s = new ArrayList<>();
-        s.add(f("", SWITCH, 1.25f));
-        s.add(f("#?", SYM, 1f));
-        s.add(k(",", ".", "?", "!", "'", "\"", ":", ";", "-"));
-        s.add(f("English", SPACE, 2.5f));
-        s.add(f("", LANG, 1.25f));
-        s.add(host(1f));
-        s.add(f("", ENTER, 2f));
-        rows.add(s);
+        rows.add(bottom(false));
         return rows;
     }
 
@@ -300,18 +328,19 @@ final class Layouts {
         for (String s : r2) b.add(k(s));
         rows.add(b);
         List<Key> c = new ArrayList<>();
-        c.add(f(more ? "?123" : "=\\<", MORE, 1.5f));
-        String[] r3 = more ? new String[]{"%", "©", "®", "™", "✓", "[", "]"}
+        c.add(f(more ? (arabic ? "#؟" : "#?") : "=\\<", MORE, 1.5f));
+        String[] r3 = more ? new String[]{RIYAL, "©", "®", "™", "✓", "[", "]"}
                 : new String[]{"*", "\"", "'", ":", "؛", "!", "؟"};
         for (String s : r3) c.add(k(s));
+        alt(c, RIYAL, "ريال", "ر.س", "د.ك");
         c.add(f("", DEL, 1.5f));
         rows.add(c);
         List<Key> s = new ArrayList<>();
         s.add(f("", SWITCH, 1.25f));
         s.add(f(arabic ? "أبج" : "ABC", ABC, 1.25f));
         s.add(k(arabic ? "،" : ",", "<", ">", "_"));
-        s.add(f(arabic ? "العربية" : "English", SPACE, 2.5f));
-        s.add(f("", LANG, 1.25f));
+        s.add(f("", SPACE, more ? 2.75f : 3.75f));
+        if (more) s.add(k("_", "-", "–", "—")); // الشرطة السفلية مكان زر اللغة القديم
         s.add(k(".", "…", "?", "!"));
         s.add(f("", ENTER, 1.75f));
         rows.add(s);

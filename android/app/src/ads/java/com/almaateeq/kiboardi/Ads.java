@@ -64,10 +64,26 @@ final class Ads {
         ConsentInformation ci = UserMessagingPlatform.getConsentInformation(a);
         ci.requestConsentInfoUpdate(a, new ConsentRequestParameters.Builder().build(),
                 () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(a, e -> {
+                    if (onPrivacy != null) onPrivacy.run();
                     if (ci.canRequestAds()) init(a, onReady);
                 }),
                 e -> { if (ci.canRequestAds()) init(a, onReady); });
         if (ci.canRequestAds()) init(a, onReady);
+    }
+
+    /** يُنادى حين تُعرف حاجة المستخدم إلى زر تغيير الموافقة (أوروبا وما يشبهها). */
+    static Runnable onPrivacy;
+
+    static boolean privacyRequired(Activity a) {
+        return UserMessagingPlatform.getConsentInformation(a).getPrivacyOptionsRequirementStatus()
+                == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;
+    }
+
+    /** نافذة Google لتغيير الموافقة على الإعلانات بعد اختيارها أول مرة. */
+    static void privacyForm(Activity a) {
+        UserMessagingPlatform.showPrivacyOptionsForm(a, e -> {
+            if (e != null) android.widget.Toast.makeText(a, I18n.t("تعذّر فتح النافذة، تأكد من الإنترنت", "Couldn’t open the form; check your connection"), android.widget.Toast.LENGTH_LONG).show();
+        });
     }
 
     private static void init(Activity a, Runnable onReady) {

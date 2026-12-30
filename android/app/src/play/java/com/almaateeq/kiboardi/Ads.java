@@ -11,5 +11,8 @@ final class Ads {
     static void stop() {}
     static boolean board(android.content.Context c, ViewGroup box, int wDp, int hDp) { return false; }
     static void release(ViewGroup box) {}
+    static Runnable onPrivacy;
+    static boolean privacyRequired(Activity a) { return false; }
+    static void privacyForm(Activity a) {}
     private Ads() {}
 }

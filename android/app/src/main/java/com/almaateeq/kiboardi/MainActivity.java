@@ -45,7 +45,22 @@ public final class MainActivity extends Activity {
     private TextView backBar;
     /** فُتح التطبيق من النتوء: تظهر قائمة اللوحات، وبعد اختيار كيبوردي يعود المستخدم إلى ما كان فيه. */
     private int switchStage;
-    private static final int GOLD = 0xFFF2B632, CREAM = 0xFFFFF3DC, INK = 0xFF1A120B, GREEN = 0xFF22C55E, RED = 0xFFEF4444;
+    private static final int GOLD = 0xFFF2B632, INK = 0xFF1A120B, RED = 0xFFEF4444;
+    // ألوان الشاشة: ليلية داكنة، أو نهارية بلون ورق البردي. CREAM لون النص، وACC لون العناوين، وSEC الأزرار الثانوية
+    private static final String LOOK = "ui_look";
+    private boolean day;
+    private int CREAM = 0xFFFFF3DC, ACC = GOLD, SEC = 0xFF3D2C1B, GREEN = 0xFF22C55E;
+
+    private void pickLook() {
+        String v = Prefs.of(this).getString(LOOK, "auto");
+        day = "day".equals(v) || "auto".equals(v) && (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK) != android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        if (!day) return;
+        CREAM = 0xFF2A1F16; ACC = 0xFF7A4F0C; SEC = 0xFFE6D5B3; GREEN = 0xFF3F5F22;
+    }
+
+    /** لون النص مخففًا، ويبقى مقروءًا على الورق الفاتح. */
+    private int dim(int alpha) { return Theme.a(CREAM, day ? Math.min(255, alpha + 0x38) : alpha); }
 
     private float dp;
     private Typeface bold, medium;
@@ -115,6 +130,8 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         I18n.init(this);
+        Prefs.migrate(this);
+        pickLook();
         InAppUpdates.attach(this);
         dp = getResources().getDisplayMetrics().density;
         try {
@@ -126,6 +143,7 @@ public final class MainActivity extends Activity {
         }
         fromKb = getIntent().getBooleanExtra(EXTRA_FROM_KB, false);
         build();
+        backGesture();
         if (getIntent().getBooleanExtra(EXTRA_ASK_MIC, false)) askMic();
         if (getIntent().getBooleanExtra(EXTRA_SWITCH, false)) switchStage = 1;
         if (b == null) phraseFrom(getIntent());
@@ -165,7 +183,7 @@ public final class MainActivity extends Activity {
                 String[] a = all.get(i);
                 int n = fav.indexOf(a[0]);
                 t.setText(n < 0 ? a[1] : (n + 1) + "  ✓  " + a[1]);
-                t.setTextColor(n < 0 ? CREAM : GOLD);
+                t.setTextColor(n < 0 ? CREAM : ACC);
                 t.setTypeface(n < 0 ? medium : bold);
                 t.setPadding(pad, pad / 2, pad, pad / 2);
                 t.setGravity(Gravity.CENTER_VERTICAL);
@@ -227,6 +245,28 @@ public final class MainActivity extends Activity {
         finishAndRemoveTask();
     }
 
+    /** في أندرويد 16 لا يُستدعى onBackPressed، فيُسجَّل الرجوع بطريقته الجديدة. */
+    private void backGesture() {
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::backToTyping);
+    }
+
+    /** أيقونات شريطي الهاتف توافق الخلفية، والمحتوى لا يختفي تحتهما ولا تحت لوحة المفاتيح. */
+    @SuppressWarnings("deprecation")
+    private void systemBars(View frame) {
+        int c = day ? 0xFFF8F1E1 : 0xFF0B0805;
+        getWindow().setStatusBarColor(c);
+        getWindow().setNavigationBarColor(day ? 0xFFE6D5B3 : c);
+        if (day) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        if (android.os.Build.VERSION.SDK_INT < 30) return;
+        frame.setOnApplyWindowInsetsListener((v, in) -> {
+            android.graphics.Insets b = in.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout()
+                    | android.view.WindowInsets.Type.ime());
+            v.setPadding(b.left, b.top, b.right, b.bottom);
+            return in;
+        });
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
@@ -270,12 +310,12 @@ public final class MainActivity extends Activity {
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.addView(text(I18n.t("النتوء: زر الرجوع إلى كيبوردي", "Edge tab: the way back to Kiboardi"), 16, bold, CREAM));
-        texts.addView(text(I18n.t("لسان صغير على حافة الشاشة يظهر حين تستعمل لوحة أخرى؛ المسه مرة لتظهر كيبوردي، ومرتين لهذه الإعدادات، واسحبه لتغيّر موضعه", "A small tab on the edge of the screen that appears while you use another keyboard. Tap once to show Kiboardi, twice for these settings, and drag it to move it"), 13, medium, 0x99FFF3DC));
+        texts.addView(text(I18n.t("لسان صغير على حافة الشاشة يظهر حين تستعمل لوحة أخرى؛ المسه مرة لتظهر كيبوردي، ومرتين لهذه الإعدادات، واسحبه لتغيّر موضعه", "A small tab on the edge of the screen that appears while you use another keyboard. Tap once to show Kiboardi, twice for these settings, and drag it to move it"), 13, medium, dim(0x99)));
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tabSwitch = new Switch(this);
         int[][] states = {{android.R.attr.state_checked}, {}};
-        tabSwitch.setThumbTintList(new ColorStateList(states, new int[]{GOLD, 0xFFB8A88C}));
-        tabSwitch.setTrackTintList(new ColorStateList(states, new int[]{0x99F2B632, 0x55FFF3DC}));
+        tabSwitch.setThumbTintList(new ColorStateList(states, new int[]{day ? 0xFFB07A10 : GOLD, day ? 0xFF9A8763 : 0xFFB8A88C}));
+        tabSwitch.setTrackTintList(new ColorStateList(states, new int[]{0x99F2B632, dim(0x55)}));
         tabSwitch.setChecked(Prefs.of(this).getBoolean(FloatService.PREF, false) && android.provider.Settings.canDrawOverlays(this));
         tabSwitch.setOnCheckedChangeListener((b, on) -> {
             Prefs.of(this).edit().putBoolean(FloatService.PREF, on).apply();
@@ -291,7 +331,7 @@ public final class MainActivity extends Activity {
         row.setOnClickListener(v -> tabSwitch.toggle());
         parent.addView(row);
         if (!Flavor.HAS_ACCESS) return;
-        accBtn = button("", 0xFF3D2C1B, CREAM);
+        accBtn = button("", SEC, CREAM);
         accBtn.setText(accLabel());
         accBtn.setOnClickListener(v -> {
             Toast.makeText(this, I18n.t("اختر «رجوع كيبوردي» من التطبيقات المثبّتة وشغّله", "Choose “رجوع كيبوردي” from the installed apps and turn it on"), Toast.LENGTH_LONG).show();
@@ -306,8 +346,7 @@ public final class MainActivity extends Activity {
 
     /** إفصاح واضح قبل طلب إذن «الظهور فوق التطبيقات»، كما تطلب سياسة Google Play. */
     private void overlayDisclosure() {
-        new android.app.AlertDialog.Builder(this)
-                .setTitle(I18n.t("إذن الظهور فوق التطبيقات", "Display over other apps"))
+        dialog(I18n.t("إذن الظهور فوق التطبيقات", "Display over other apps"))
                 .setMessage(I18n.t("يحتاج «النتوء» إلى هذا الإذن ليعرض زرًا صغيرًا على حافة الشاشة حين تستعمل لوحة مفاتيح أخرى، ", "The edge tab needs this permission to show a small button on the edge of the screen while you use another keyboard, ")
                         + I18n.t("فتلمسه لتعود إلى كيبوردي.\n\n", "so you can tap it to return to Kiboardi.\n\n")
                         + I18n.t("لا يقرأ هذا الإذن ما على الشاشة ولا ما تكتبه، ولا يجمع أي بيانات. ", "This permission does not read your screen or what you type, and collects no data. ")
@@ -375,7 +414,7 @@ public final class MainActivity extends Activity {
         buyBtn = button("", GOLD, INK);
         buyBtn.setOnClickListener(v -> Billing.buy(this));
         add(buyBtn);
-        restore = button(I18n.t("استعادة شراء سابق", "Restore a previous purchase"), 0xFF3D2C1B, CREAM);
+        restore = button(I18n.t("استعادة شراء سابق", "Restore a previous purchase"), SEC, CREAM);
         restore.setOnClickListener(v -> Billing.refresh(this, true));
         add(restore);
         refreshFree();
@@ -428,16 +467,28 @@ public final class MainActivity extends Activity {
     /** لغة الواجهة: تلقائي (لغة الهاتف) أو العربية أو الإنجليزية. ولا علاقة لها بلغة الكتابة. */
     private void languageRow() {
         section(I18n.t("لغة الواجهة", "Interface language"));
+        choices(new String[]{"auto", "ar", "en"}, new String[]{I18n.t("تلقائي", "Auto"), "العربية", "English"},
+                I18n.choice(this), id -> I18n.set(this, id));
+    }
+
+    /** مظهر هذه الشاشة: تلقائي مع الهاتف، أو نهاري بلون البردي، أو ليلي. وشكل اللوحة نفسها يُختار من «الشكل». */
+    private void lookRow() {
+        section(I18n.t("مظهر هذه الشاشة", "Look of this screen"));
+        choices(new String[]{"auto", "day", "night"}, new String[]{I18n.t("تلقائي", "Auto"), I18n.t("نهاري", "Day"), I18n.t("ليلي", "Night")},
+                Prefs.of(this).getString(LOOK, "auto"), id -> Prefs.of(this).edit().putString(LOOK, id).apply());
+    }
+
+    private void choices(String[] ids, String[] names, String now, java.util.function.Consumer<String> save) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        String[] ids = {"auto", "ar", "en"}, names = {I18n.t("تلقائي", "Auto"), "العربية", "English"};
+        row.setBaselineAligned(false); // الخط اللاتيني أعلى قليلًا، فلا ينزل بقية الأزرار عنه
         for (int i = 0; i < ids.length; i++) {
             final String id = ids[i];
-            boolean on = id.equals(I18n.choice(this));
-            TextView b = button(names[i], on ? GOLD : 0xFF3D2C1B, on ? INK : CREAM);
+            boolean on = id.equals(now);
+            TextView b = button(names[i], on ? GOLD : SEC, on ? INK : CREAM);
             b.setOnClickListener(v -> {
-                if (id.equals(I18n.choice(this))) return;
-                I18n.set(this, id);
+                if (id.equals(now)) return;
+                save.accept(id);
                 recreate();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -454,7 +505,7 @@ public final class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFF2A1D12, 0xFF1A120B, 0xFF0B0805});
+                day ? new int[]{0xFFF8F1E1, 0xFFF1E6CF, 0xFFE6D5B3} : new int[]{0xFF2A1D12, 0xFF1A120B, 0xFF0B0805});
         sv.setBackground(bg);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -465,13 +516,14 @@ public final class MainActivity extends Activity {
         LinearLayout frame = new LinearLayout(this);
         frame.setOrientation(LinearLayout.VERTICAL);
         frame.setBackground(bg);
+        systemBars(frame);
         // زر ثابت أعلى الشاشة: يخرج من الإعدادات إلى الكتابة مباشرة
         // ظاهر دائمًا، أيًّا كان طريق فتح الإعدادات
         backBar = button(I18n.t("↩  رجوع إلى الكيبورد", "↩  Back to the keyboard"), GOLD, INK);
         backBar.setOnClickListener(v -> backToTyping());
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         int bm = (int) (12 * dp);
-        blp.setMargins(bm, (int) (30 * dp), bm, (int) (4 * dp));
+        blp.setMargins(bm, (int) (12 * dp), bm, (int) (4 * dp));
         frame.addView(backBar, blp);
         frame.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         if (Flavor.ADS) {
@@ -482,15 +534,16 @@ public final class MainActivity extends Activity {
             if (Unlock.showAds(this)) Ads.start(this, () -> { if (Unlock.showAds(this)) Ads.banner(this, bannerBox); });
         } else setContentView(frame);
 
-        TextView title = text(CloudVoice.available() ? I18n.t("كيبوردي VIP", "Kiboardi VIP") : I18n.t("كيبوردي", "Kiboardi"), 34, bold, GOLD);
+        TextView title = text(CloudVoice.available() ? I18n.t("كيبوردي VIP", "Kiboardi VIP") : I18n.t("كيبوردي", "Kiboardi"), 34, bold, ACC);
         title.setGravity(Gravity.CENTER);
         add(title);
         LaserLine laser = new LaserLine(this);
         root.addView(laser, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (6 * dp)));
-        TextView sub = text(I18n.t("لوحة مفاتيح عربية وإنجليزية فيها المايك، والتراجع والإعادة، والنسخ واللصق، وأزرار التشكيل، وحافظة لآخر ما نسخته، واقتراح الكلمات.", "An Arabic and English keyboard with a microphone, undo and redo, copy and paste, Arabic diacritics, a clipboard of what you copied last, and word suggestions."), 15, medium, 0xD9FFF3DC);
+        TextView sub = text(I18n.t("لوحة مفاتيح عربية وإنجليزية فيها المايك، والتراجع والإعادة، والنسخ واللصق، وأزرار التشكيل، وحافظة لآخر ما نسخته، واقتراح الكلمات.", "An Arabic and English keyboard with a microphone, undo and redo, copy and paste, Arabic diacritics, a clipboard of what you copied last, and word suggestions."), 15, medium, dim(0xD9));
         sub.setGravity(Gravity.CENTER);
         add(sub);
         languageRow();
+        lookRow();
         if (Flavor.ADS) freeCard();
         if (CloudVoice.available()) vipCard();
 
@@ -525,14 +578,14 @@ public final class MainActivity extends Activity {
         LinearLayout autoCard = card();
         toggle(autoCard, I18n.t("ليلي ونهاري تلقائيًا", "Automatic night and day"), I18n.t("يتبدّل الشكل المختار بين الليلي والنهاري مع وضع الهاتف", "The chosen look switches between night and day with your phone"), Prefs.AUTO_NIGHT);
         addCard(autoCard);
-        fontBtn = button(fontLabel(), 0xFF3D2C1B, CREAM);
+        fontBtn = button(fontLabel(), SEC, CREAM);
         fontBtn.setOnClickListener(v -> {
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             try { startActivityForResult(pick, PICK_FONT); }
             catch (Exception e) { Toast.makeText(this, I18n.t("لم يُفتح مدير الملفات", "Couldn’t open the file manager"), Toast.LENGTH_SHORT).show(); }
         });
         add(fontBtn);
-        TextView clearFonts = button(I18n.t("احذف الخطوط المضافة من الهاتف", "Delete the fonts added from the phone"), 0xFF3D2C1B, CREAM);
+        TextView clearFonts = button(I18n.t("احذف الخطوط المضافة من الهاتف", "Delete the fonts added from the phone"), SEC, CREAM);
         clearFonts.setOnClickListener(v -> {
             UserFonts.clear(this);
             fontBtn.setText(fontLabel());
@@ -553,39 +606,39 @@ public final class MainActivity extends Activity {
         toggle(opts, I18n.t("سجل الحافظة", "Clipboard history"), I18n.t("آخر 20 نصًا نسختها، وما تثبّته منها، بالضغط المطوّل على زر اللصق. لا تُحفظ فيه كلمات السر المنسوخة من تطبيقاتها", "The last 20 texts you copied, plus the ones you pin, by holding the paste button. Passwords copied from password apps are not saved"), Prefs.CLIPS);
         floatTabRow(opts);
         addCard(opts);
-        TextView resetH = button(I18n.t("أعد ارتفاع اللوحة إلى أصله", "Reset the keyboard height"), 0xFF3D2C1B, CREAM);
+        TextView resetH = button(I18n.t("أعد ارتفاع اللوحة إلى أصله", "Reset the keyboard height"), SEC, CREAM);
         resetH.setOnClickListener(v -> {
             Prefs.of(this).edit().putFloat("scale", 1f).putBoolean(Prefs.TALL, false).apply();
             Toast.makeText(this, I18n.t("عاد الارتفاع إلى أصله", "Height reset"), Toast.LENGTH_SHORT).show();
         });
         add(resetH);
-        TextView resetOrder = button(I18n.t("أعد ترتيب الحروف والأزرار إلى أصله", "Reset the order of letters and buttons"), 0xFF3D2C1B, CREAM);
+        TextView resetOrder = button(I18n.t("أعد ترتيب الحروف والأزرار إلى أصله", "Reset the order of letters and buttons"), SEC, CREAM);
         resetOrder.setOnClickListener(v -> {
             android.content.SharedPreferences.Editor ed = Prefs.of(this).edit();
-            for (String k : Prefs.of(this).getAll().keySet()) if (k.startsWith("order_") || k.startsWith("plan_order_")) ed.remove(k);
+            for (String k : Prefs.of(this).getAll().keySet()) if (k.startsWith("order_") || k.startsWith("plan_order_") || k.startsWith("moves_")) ed.remove(k);
             ed.remove("tools_order").apply();
             Toast.makeText(this, I18n.t("عاد ترتيب الحروف والأزرار إلى أصله", "Letters and buttons are back in their original order"), Toast.LENGTH_SHORT).show();
         });
         add(resetOrder);
 
         section(I18n.t("كلماتي واختصاراتي", "My words and shortcuts"));
-        TextView sc = button(I18n.t("الاختصارات: كلمة قصيرة تكتب عبارة", "Shortcuts: a short word that types a phrase"), 0xFF3D2C1B, CREAM);
+        TextView sc = button(I18n.t("الاختصارات: كلمة قصيرة تكتب عبارة", "Shortcuts: a short word that types a phrase"), SEC, CREAM);
         sc.setOnClickListener(v -> shortcutsDialog());
         add(sc);
-        TextView ap = button(I18n.t("زر التطبيقات: اختر ما يشغّله", "App button: choose what it opens"), 0xFF3D2C1B, CREAM);
+        TextView ap = button(I18n.t("زر التطبيقات: اختر ما يشغّله", "App button: choose what it opens"), SEC, CREAM);
         ap.setOnClickListener(v -> appsDialog());
         add(ap);
-        TextView ph = button(I18n.t("عبارات صفحة الأشكال: صلى الله عليه وآله وسلم، (ع)، ﷽…", "Phrases on the shapes page: صلى الله عليه وآله وسلم، (ع)، ﷽…"), 0xFF3D2C1B, CREAM);
+        TextView ph = button(I18n.t("عبارات صفحة الأشكال: صلى الله عليه وآله وسلم، (ع)، ﷽…", "Phrases on the shapes page: صلى الله عليه وآله وسلم، (ع)، ﷽…"), SEC, CREAM);
         ph.setOnClickListener(v -> phrasesDialog());
         add(ph);
-        TextView lw = button(I18n.t("الكلمات التي تعلّمتها: عرض وحذف وإضافة", "Learned words: view, delete and add"), 0xFF3D2C1B, CREAM);
+        TextView lw = button(I18n.t("الكلمات التي تعلّمتها: عرض وحذف وإضافة", "Learned words: view, delete and add"), SEC, CREAM);
         lw.setOnClickListener(v -> wordsDialog());
         add(lw);
-        TextView sv1 = button(I18n.t("احفظ كلماتي واختصاراتي في ملف", "Save my words and shortcuts to a file"), 0xFF3D2C1B, CREAM);
+        TextView sv1 = button(I18n.t("احفظ كلماتي واختصاراتي في ملف", "Save my words and shortcuts to a file"), SEC, CREAM);
         sv1.setOnClickListener(v -> openFile(new Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .putExtra(Intent.EXTRA_TITLE, "kiboardi-words.txt"), SAVE_WORDS));
         add(sv1);
-        TextView ld = button(I18n.t("استعد كلماتي من ملف", "Restore my words from a file"), 0xFF3D2C1B, CREAM);
+        TextView ld = button(I18n.t("استعد كلماتي من ملف", "Restore my words from a file"), SEC, CREAM);
         ld.setOnClickListener(v -> openFile(new Intent(Intent.ACTION_OPEN_DOCUMENT), OPEN_WORDS));
         add(ld);
 
@@ -593,7 +646,7 @@ public final class MainActivity extends Activity {
         EditText test = new EditText(this);
         test.setHint(I18n.t("اكتب هنا لتجربة اللوحة…", "Type here to try the keyboard…"));
         test.setTextColor(CREAM);
-        test.setHintTextColor(0x80FFF3DC);
+        test.setHintTextColor(dim(0x80));
         test.setTypeface(medium);
         test.setTextSize(17);
         test.setMinLines(3);
@@ -606,19 +659,19 @@ public final class MainActivity extends Activity {
 
         section(I18n.t("شريط الأدوات", "Toolbar"));
         TextView help = text(I18n.t("🎤 المايك: اضغط باستمرار ليسجّل حتى ترفع إصبعك، أو ضغطتين ليبقى يسجّل وضغطة لإيقافه   ↶ تراجع   ↷ إعادة   ⧉ نسخ (مطوّلًا: قص)   📋 لصق   ⬚ تحديد الكل   🗒 الحافظة   حَ التشكيل   ⚙ الإعدادات   ↕ السهمان: اضغطهما لطيّ اللوحة وفردها، واسحبهما إلى الأعلى أو الأسفل لتكبيرها وتصغيرها\n", "🎤 Microphone: hold it to record until you lift your finger, or double-tap to keep recording and tap once to stop   ↶ Undo   ↷ Redo   ⧉ Copy (hold: cut)   📋 Paste   ⬚ Select all   🗒 Clipboard   حَ Diacritics   ⚙ Settings   ↕ Arrows: tap to fold and unfold the keyboard, or drag up and down to resize it\n")
-                + I18n.t("اسحب على المسافة يمينًا أو يسارًا لتبديل اللغة؛ عليها كرة اللغة وEN أو عربي. ", "Swipe the space bar left or right to switch language; it shows a globe with EN or عربي. ")
+                + I18n.t("لتبديل اللغة اسحب إلى أعلى أو أسفل على حروف الطرف الأيمن أو الأيسر، أو المس زر السهمين آخر صف الحركات؛ والضغط المطوّل عليه يكتب التطويل ـ. ", "To switch language, swipe up or down over the letters at the right or left side, or tap the two-arrow key at the end of the diacritics row; hold it to type the stretch mark ـ. ")
                 + I18n.t("والنقاط الثلاث ⋯ في شريط الكلمات تختار ما يظهر فوق الحروف: الحركات، أو الهمزات (أ إ آ ء ئ ؤ ٱ)، أو الأرقام، أو بلا شريط، و«خ» لاختيار خط الحروف: تجوال أو القاهرة أو النسخ، أو المركزي، أو ما أضفته من هاتفك مثل فاطمة وقمرة. ", "The three dots ⋯ on the word strip choose what appears above the letters: diacritics, hamzas (أ إ آ ء ئ ؤ ٱ) or nothing, and “Font” picks the key font: Tajawal, Cairo, Naskh, Markazi, or one you added from your phone. ")
                 + I18n.t("مرّر إصبعك أفقيًا على صف الحروف دون رفعه ليتحرك المؤشر داخل النص، وانتقل بين الصفوف من أول السحب لتكتب كلمة كاملة. ", "Slide your finger along a row of letters without lifting it to move the cursor inside the text, or move between rows from the start of the slide to type a whole word. ")
-                + I18n.t("والوجوه 😊 في الركن الأيسر، ولتبديل لوحة المفاتيح اضغط على المسافة مطوّلًا. ", "Emoji 😊 are in the left corner. To change keyboards, hold the space bar. ")
+                + I18n.t("والأشكال #؟ في الركن الأيسر وبجوارها الوجوه 😊، ولتبديل لوحة المفاتيح اضغط على المسافة مطوّلًا. ", "Symbols #? are in the left corner with emoji 😊 beside them. To change keyboards, hold the space bar. ")
                 + I18n.t("زر النقطة: الضغط المطوّل يكتب : ونصفه الأسفل يُنزل اللوحة. وزر .com: الضغط المطوّل يكتب @. ", "Dot key: hold it to type a colon, and its lower half hides the keyboard. The .com key: hold it to type @. ")
-                + I18n.t("واضغط مطوّلًا على الحرف لترى أشكاله: ا ← أ إ آ، وي ← ى ئ، ول ← لا.", "Hold a letter to see its other forms: ا ← أ إ آ, ي ← ى ئ, and ل ← لا."), 14, medium, 0xD9FFF3DC);
+                + I18n.t("واضغط مطوّلًا على الحرف لترى أشكاله: ا ← أ إ آ، وي ← ى ئ، ول ← لا.", "Hold a letter to see its other forms: ا ← أ إ آ, ي ← ى ئ, and ل ← لا."), 14, medium, dim(0xD9));
         help.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
         help.setLineSpacing(4 * dp, 1f);
         LinearLayout hc = card();
         hc.addView(help);
         addCard(hc);
 
-        TextView forget = button(I18n.t("امسح الكلمات التي تعلّمتها", "Erase the words it has learned"), RED, CREAM);
+        TextView forget = button(I18n.t("امسح الكلمات التي تعلّمتها", "Erase the words it has learned"), RED, 0xFFFFFFFF);
         forget.setOnClickListener(v -> {
             // تحذف الملف، وتمسح اللوحة ما في ذاكرتها عند فتحها القادم
             Prefs.of(this).edit().putLong("forget", System.currentTimeMillis()).apply();
@@ -637,20 +690,28 @@ public final class MainActivity extends Activity {
                 catch (Exception e) { Toast.makeText(this, Flavor.CONTACT, Toast.LENGTH_LONG).show(); }
             });
             add(contact);
-            TextView rate = button(I18n.t("قيّم التطبيق على Google Play", "Rate the app on Google Play"), 0xFF3D2C1B, CREAM);
+            TextView rate = button(I18n.t("قيّم التطبيق على Google Play", "Rate the app on Google Play"), SEC, CREAM);
             rate.setOnClickListener(v -> Review.openStore(this));
             add(rate);
-            TextView privacy = button(I18n.t("سياسة الخصوصية", "Privacy policy"), 0xFF3D2C1B, CREAM);
+            TextView privacy = button(I18n.t("سياسة الخصوصية", "Privacy policy"), SEC, CREAM);
             privacy.setOnClickListener(v -> {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Flavor.PRIVACY))); }
                 catch (Exception ignored) {}
             });
             add(privacy);
+            if (Flavor.ADS) {
+                // لمن في أوروبا: تغيير الموافقة على الإعلانات متى شاء. يظهر حيث تطلبه Google فقط
+                TextView consent = button(I18n.t("خيارات الخصوصية في الإعلانات", "Ad privacy options"), SEC, CREAM);
+                consent.setOnClickListener(v -> Ads.privacyForm(this));
+                add(consent);
+                consent.setVisibility(Ads.privacyRequired(this) ? View.VISIBLE : View.GONE);
+                Ads.onPrivacy = () -> consent.setVisibility(Ads.privacyRequired(this) ? View.VISIBLE : View.GONE);
+            }
         }
 
         aboutSection();
 
-        TextView credit = text(I18n.t("قاموس الكلمات من مشروع wordfreq (رخصة CC BY-SA 4.0)، والخطوط تجوال والقاهرة ونوتو نسخ والمركزي Markazi Text، ورسم علامة الريال من Saudi Riyal Font (رخصة OFL).", "Word list from the wordfreq project (CC BY-SA 4.0). Fonts: Tajawal, Cairo, Noto Naskh and Markazi Text. The riyal sign is from Saudi Riyal Font (OFL)."), 12, medium, 0x80FFF3DC);
+        TextView credit = text(I18n.t("قاموس الكلمات من مشروع wordfreq (رخصة CC BY-SA 4.0)، والخطوط تجوال والقاهرة ونوتو نسخ والمركزي Markazi Text، ورسم علامة الريال من Saudi Riyal Font (رخصة OFL).", "Word list from the wordfreq project (CC BY-SA 4.0). Fonts: Tajawal, Cairo, Noto Naskh and Markazi Text. The riyal sign is from Saudi Riyal Font (OFL)."), 12, medium, dim(0x80));
         credit.setGravity(Gravity.CENTER);
         add(credit);
     }
@@ -704,7 +765,7 @@ public final class MainActivity extends Activity {
         e.setTypeface(medium);
         e.setTextSize(16);
         e.setTextColor(CREAM);
-        e.setHintTextColor(0x99FFF3DC);
+        e.setHintTextColor(dim(0x99));
         e.setTextDirection(I18n.en ? View.TEXT_DIRECTION_FIRST_STRONG_LTR : View.TEXT_DIRECTION_FIRST_STRONG_RTL);
         return e;
     }
@@ -719,7 +780,7 @@ public final class MainActivity extends Activity {
     }
 
     private android.app.AlertDialog.Builder dialog(String title) {
-        return new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title);
+        return new android.app.AlertDialog.Builder(this, day ? android.R.style.Theme_DeviceDefault_Light_Dialog_Alert : android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title);
     }
 
     private void shortcutsDialog() {
@@ -787,7 +848,7 @@ public final class MainActivity extends Activity {
         stepState[i] = st;
         head.addView(st);
         c.addView(head);
-        TextView b = text(body, 14, medium, 0xCCFFF3DC);
+        TextView b = text(body, 14, medium, dim(0xCC));
         b.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
         b.setPadding(0, (int) (8 * dp), 0, (int) (10 * dp));
         c.addView(b);
@@ -813,7 +874,7 @@ public final class MainActivity extends Activity {
 
     private void mark(int i, boolean ok) {
         stepState[i].setText(ok ? I18n.t("✓ تم", "✓ Done") : I18n.t("لم يتم بعد", "Not done yet"));
-        stepState[i].setTextColor(ok ? GREEN : 0x99FFF3DC);
+        stepState[i].setTextColor(ok ? GREEN : dim(0x99));
     }
 
     private void askMic() {
@@ -841,9 +902,9 @@ public final class MainActivity extends Activity {
         g.setCornerRadius(18 * dp);
         g.setStroke((int) (1.5f * dp), GOLD);
         c.setBackground(g);
-        TextView t = text(I18n.t("👑  نسخة VIP", "👑  VIP version"), 20, bold, GOLD);
+        TextView t = text(I18n.t("👑  نسخة VIP", "👑  VIP version"), 20, bold, ACC);
         c.addView(t);
-        c.addView(text(I18n.t("صوت Google الدقيق مفعّل: المايك يكتب جملة جملة بعلامات الترقيم، وإن تعذّر يكمل بالصوت المجاني تلقائيًّا.", "Precise Google voice is on: the microphone types sentence by sentence with punctuation, and carries on with the free voice if it fails."), 14, medium, 0xE6FFF3DC));
+        c.addView(text(I18n.t("صوت Google الدقيق مفعّل: المايك يكتب جملة جملة بعلامات الترقيم، وإن تعذّر يكمل بالصوت المجاني تلقائيًّا.", "Precise Google voice is on: the microphone types sentence by sentence with punctuation, and carries on with the free voice if it fails."), 14, medium, dim(0xE6)));
         addCard(c);
     }
 
@@ -851,15 +912,15 @@ public final class MainActivity extends Activity {
     private void aboutSection() {
         section(I18n.t("حول كيبوردي", "About Kiboardi"));
         LinearLayout c = card();
-        TextView head = text((CloudVoice.available() ? I18n.t("كيبوردي VIP", "Kiboardi VIP") : I18n.t("كيبوردي", "Kiboardi")) + I18n.t(" · الإصدار ", " · Version ") + versionName(), 18, bold, GOLD);
+        TextView head = text((CloudVoice.available() ? I18n.t("كيبوردي VIP", "Kiboardi VIP") : I18n.t("كيبوردي", "Kiboardi")) + I18n.t(" · الإصدار ", " · Version ") + versionName(), 18, bold, ACC);
         if (Flavor.ADS) head.setOnLongClickListener(v -> { pickOwner(); return true; });
         c.addView(head);
-        c.addView(text(I18n.t("لوحة مفاتيح عربية صُمّمت للكاتب العربي أولًا، وفيها ما لا تجمعه لوحة أخرى:", "A keyboard designed for the Arabic writer first, with features no other keyboard brings together:"), 14, medium, 0xD9FFF3DC));
+        c.addView(text(I18n.t("لوحة مفاتيح عربية صُمّمت للكاتب العربي أولًا، وفيها ما لا تجمعه لوحة أخرى:", "A keyboard designed for the Arabic writer first, with features no other keyboard brings together:"), 14, medium, dim(0xD9)));
         java.util.List<String[]> f = new java.util.ArrayList<>();
         if (CloudVoice.available())
             f.add(new String[]{"👑", I18n.t("صوت Google الدقيق", "Precise Google voice"), I18n.t("يكتب كلامك جملةً جملةً بعلامات الترقيم، وإن انقطع أكمل بالصوت المجاني تلقائيًّا.", "Types your speech sentence by sentence with punctuation, and carries on with the free voice if it is interrupted.")});
         f.add(new String[]{"🎙️", I18n.t("مايك لا يتوقف", "A microphone that keeps going"), I18n.t("يسجّل ما دام إصبعك عليه، وبضغطتين يبقى يسمع ويكتب حتى توقفه بضغطة، لا جملة واحدة ثم يسكت.", "It records while your finger is on it. Double-tap and it keeps listening and typing until you tap to stop, instead of going quiet after one sentence.")});
-        f.add(new String[]{"✋", I18n.t("رتّب لوحتك بيدك", "Arrange the keyboard yourself"), I18n.t("اضغط أي حرف أو زر 3 ثوانٍ ثم المس مكانه الجديد 3 مرات، فيتبادلان ويُحفظ ترتيبك.", "Hold any letter or button for 3 seconds, then tap its new place 3 times. The two swap places and your order is saved.")});
+        f.add(new String[]{"✋", I18n.t("رتّب لوحتك بيدك", "Arrange the keyboard yourself"), I18n.t("اضغط أي حرف أو رقم أو حركة أو همزة 3 ثوانٍ ثم المس مكانه الجديد 3 مرات، ولو في اللوحة الأخرى، فيتبادلان ويُحفظ ترتيبك.", "Hold any letter, digit, diacritic or hamza for 3 seconds, then tap its new place 3 times, even on the other language’s keyboard. The two swap places and your order is saved.")});
         f.add(new String[]{"⌨️", I18n.t("كل أنماط الترتيب", "Every layout"), I18n.t("آيفون وويندوز وأندرويد والأبجدي للعربية، وQWERTY وAZERTY وQWERTZ وDvorak وColemak للإنجليزية.", "iPhone, Windows, Android and alphabetical for Arabic; QWERTY, AZERTY, QWERTZ, Dvorak and Colemak for English.")});
         f.add(new String[]{"ً", I18n.t("تشكيل وهمزات بلمسة", "One-tap diacritics and hamzas"), I18n.t("صف كامل للحركات والتنوين والشدة والسكون، وصف للهمزات أ إ آ ء ٱ.", "A full row for the vowel marks, tanween, shadda and sukun, and a row for the hamzas أ إ آ ء ٱ.")});
         f.add(new String[]{"🔊", I18n.t("يقرأ لك ما كتبت", "Reads your text to you"), I18n.t("«اقرأ» تنطق النص المحدد أو نص الحقل كله بصوت واضح.", "“Read” speaks the selected text, or the whole field, in a clear voice.")});
@@ -869,22 +930,22 @@ public final class MainActivity extends Activity {
         f.add(new String[]{"✅", I18n.t("تصحيح يفهم العربية", "Correction that understands Arabic"), I18n.t("يصحّح الخطأ الواضح عند المسافة ويعرض أقرب الكلمات، ولا يغيّر الكلمات الموصولة بالسوابق واللواحق.", "It fixes clear mistakes when you press space and offers the closest words, without changing words joined to prefixes and suffixes.")});
         f.add(new String[]{"🚀", I18n.t("زر يشغّل تطبيقاتك", "A button that opens your apps"), I18n.t("أيقونة تطبيقك المفضّل في شريط الكلمات تفتحه بلمسة، والضغط المطوّل يعرض أربعة غيره.", "Your favourite app’s icon on the word strip opens it in one tap; hold it to show four more.")});
         f.add(new String[]{"⚡", I18n.t("اختصاراتك", "Your shortcuts"), I18n.t("كلمة قصيرة تختارها تكتب عبارة كاملة عند المسافة.", "A short word of your choice types a whole phrase when you press space.")});
-        f.add(new String[]{"👆", I18n.t("تحكّم بالسحب", "Control by sliding"), I18n.t("مرّر إصبعك على صف الحروف فيتحرك المؤشر داخل النص، وبين الصفوف فتُكتب الكلمة كاملة، وعلى المسافة فتتبدّل اللغة.", "Slide along a row of letters to move the cursor, between rows to type a whole word, and on the space bar to switch language.")});
+        f.add(new String[]{"👆", I18n.t("تحكّم بالسحب", "Control by sliding"), I18n.t("مرّر إصبعك على صف الحروف فيتحرك المؤشر داخل النص، وبين الصفوف فتُكتب الكلمة كاملة، وعلى أحد الطرفين إلى أعلى أو أسفل فتتبدّل اللغة.", "Slide along a row of letters to move the cursor, between rows to type a whole word, and up or down at either side to switch language.")});
         for (String[] x : f) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setPadding(0, (int) (10 * dp), 0, 0);
-            TextView ic = text(x[0], 20, bold, GOLD);
+            TextView ic = text(x[0], 20, bold, ACC);
             ic.setGravity(Gravity.CENTER);
             row.addView(ic, new LinearLayout.LayoutParams((int) (36 * dp), ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.addView(text(x[1], 16, bold, CREAM));
-            col.addView(text(x[2], 13.5f, medium, 0xBFFFF3DC));
+            col.addView(text(x[2], 13.5f, medium, dim(0xBF)));
             row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             c.addView(row);
         }
-        TextView by = text(I18n.t("صُنع في الكويت بيد محمد علي المعاتيق", "Made in Kuwait by Mohammad Ali Almaateeq"), 13, medium, 0x99FFF3DC);
+        TextView by = text(I18n.t("صُنع في الكويت بيد محمد علي المعاتيق", "Made in Kuwait by Mohammad Ali Almaateeq"), 13, medium, dim(0x99));
         by.setGravity(Gravity.CENTER);
         by.setPadding(0, (int) (14 * dp), 0, 0);
         c.addView(by);
@@ -901,7 +962,7 @@ public final class MainActivity extends Activity {
     }
 
     private TextView section(String s) {
-        TextView t = text(s, 17, bold, GOLD);
+        TextView t = text(s, 17, bold, ACC);
         t.setPadding(0, (int) (22 * dp), 0, (int) (8 * dp));
         add(t);
         return t;
@@ -909,9 +970,9 @@ public final class MainActivity extends Activity {
 
     private GradientDrawable cardBg() {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xBF140E09);
+        g.setColor(day ? 0xFFFBF6EA : 0xBF140E09);
         g.setCornerRadius(16 * dp);
-        g.setStroke((int) Math.max(1, dp), 0x66F2B632);
+        g.setStroke((int) Math.max(1, dp), day ? 0xFFCDB58C : 0x66F2B632);
         return g;
     }
 
@@ -951,13 +1012,13 @@ public final class MainActivity extends Activity {
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.addView(text(title, 16, bold, CREAM));
-        if (sub != null) texts.addView(text(sub, 13, medium, 0x99FFF3DC));
+        if (sub != null) texts.addView(text(sub, 13, medium, dim(0x99)));
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Switch sw = new Switch(this);
         sw.setChecked(Prefs.get(this, key));
         int[][] states = {{android.R.attr.state_checked}, {}};
-        sw.setThumbTintList(new ColorStateList(states, new int[]{GOLD, 0xFFB8A88C}));
-        sw.setTrackTintList(new ColorStateList(states, new int[]{0x99F2B632, 0x55FFF3DC}));
+        sw.setThumbTintList(new ColorStateList(states, new int[]{day ? 0xFFB07A10 : GOLD, day ? 0xFF9A8763 : 0xFFB8A88C}));
+        sw.setTrackTintList(new ColorStateList(states, new int[]{0x99F2B632, dim(0x55)}));
         sw.setOnCheckedChangeListener((b, on) -> Prefs.set(this, key, on));
         row.addView(sw);
         row.setOnClickListener(v -> sw.toggle());
@@ -1072,7 +1133,7 @@ public final class MainActivity extends Activity {
             c.drawText(I18n.name(t.name), w / 2, h - 12 * dp, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(sel ? 3 * dp : dp);
-            p.setColor(sel ? GOLD : 0x40FFF3DC);
+            p.setColor(sel ? GOLD : dim(0x40));
             r.inset(p.getStrokeWidth() / 2, p.getStrokeWidth() / 2);
             c.drawRoundRect(r, rad, rad, p);
             if (sel) {

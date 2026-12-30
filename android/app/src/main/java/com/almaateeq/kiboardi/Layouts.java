@@ -15,7 +15,7 @@ final class Layouts {
     /** علامة الريال السعودي المعتمدة (يونيكود U+20C1)، وتُرسم على الزر بخطها المرفق. */
     static final String RIYAL = "\u20C1";
 
-    /** زر الوجوه في الركن الأيسر؛ وتبديل اللوحات بالضغط المطوّل على المسافة. */
+    /** زر الوجوه بجوار زر الركن الأيسر؛ وتبديل اللوحات بالضغط المطوّل على المسافة. */
     static final String FACE = "😊";
 
     static final class Key {
@@ -29,6 +29,7 @@ final class Layouts {
         long releasedAt;      // لتلاشي الوهج بعد الرفع
         boolean down;
         boolean split;        // (قديم) مفتاح النقطة المقسوم
+        String home;          // هوية خانته (انظر Caps)، ولا تتغير بما نُقل إليها
         boolean slot;         // خانة يُنقل إليها الحرف: الحروف الثلاثة الصفوف، والخانة الفارغة
         float fromDx, fromDy; // انزلاق الحرف إلى مكانه الجديد بعد التبديل
         long movedAt;
@@ -93,11 +94,11 @@ final class Layouts {
         return rows;
     }
 
-    /** الصف الأخير في لوحة الحروف. اللغة تتبدّل بالسحب على المسافة، ومكان زرها القديم ‎.com‎. */
+    /** الصف الأخير في لوحة الحروف. اللغة تتبدّل بالسحب على العمود الأيمن أو الأيسر، ومكان زرها القديم ‎.com‎. */
     private static List<Key> bottom(boolean ar) {
         List<Key> s = new ArrayList<>();
+        s.add(f(ar ? "#؟" : "#?", SYM, 1.15f)); // الأشكال في الركن تمامًا، والوجوه يمينها
         s.add(f(FACE, EMOJI, 1.1f));
-        s.add(f(ar ? "#؟" : "#?", SYM, 1.15f));
         s.add(ar ? k("،", "؛", "؟", "!", ",", ":", "\"") : k(",", "?", "!", "'", "\"", ":", ";", "-"));
         s.get(2).w = 0.9f;
         s.add(f("", SPACE, 3.2f));
@@ -110,17 +111,6 @@ final class Layouts {
         s.add(dot);
         s.add(f("", ENTER, 1.45f));
         return s;
-    }
-
-    /**
-     * الأقواس وما يشبهها يعكسها النص العربي عند عرضها، فيُكتب المقابل
-     * ليظهر في النص الشكل نفسه المرسوم على الزر.
-     */
-    static String mirror(String s) {
-        if (s == null || s.length() != 1) return s;
-        String m = "()[]{}<>«»";
-        int i = m.indexOf(s.charAt(0));
-        return i < 0 ? s : String.valueOf(m.charAt(i ^ 1));
     }
 
     // ———————————————— أنماط ترتيب الحروف ————————————————
@@ -252,8 +242,8 @@ final class Layouts {
         alt(rows.get(2), "\"", "«", "»");
         alt(rows.get(2), ";", "؛");
         List<Key> s = new ArrayList<>();
-        s.add(f(FACE, EMOJI, 1.1f));
         s.add(f(arabic ? "أبج" : "ABC", ABC, 1.15f));
+        s.add(f(FACE, EMOJI, 1.1f));
         s.add(f("=\\<", MORE, 1.15f));
         s.add(k("/"));
         s.add(k("؟", "?"));
@@ -339,8 +329,8 @@ final class Layouts {
         c.add(f("", DEL, 1.5f));
         rows.add(c);
         List<Key> s = new ArrayList<>();
-        s.add(f(FACE, EMOJI, 1.25f));
         s.add(f(arabic ? "أبج" : "ABC", ABC, 1.25f));
+        s.add(f(FACE, EMOJI, 1.25f));
         s.add(k(arabic ? "،" : ",", "<", ">", "_"));
         s.add(f("", SPACE, more ? 2.75f : 3.75f));
         if (more) s.add(k("_", "-", "–", "—")); // الشرطة السفلية مكان زر اللغة القديم

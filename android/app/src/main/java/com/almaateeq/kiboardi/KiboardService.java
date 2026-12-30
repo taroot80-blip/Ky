@@ -149,8 +149,15 @@ public final class KiboardService extends InputMethodService {
                 || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
         noSuggest = privateField || (flags & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
                 || var == InputType.TYPE_TEXT_VARIATION_URI || var == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
+        rawField = cls != InputType.TYPE_CLASS_TEXT && cls != InputType.TYPE_NULL
+                || cls == InputType.TYPE_CLASS_TEXT && (var == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                || var == InputType.TYPE_TEXT_VARIATION_URI || var == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                || var == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS);
+        pendShape = 0;
         capSentences = (flags & InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0;
         view.resetTouches();
+        if (!restarting) view.dropMove();
         view.numericOnly = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME;
         view.arabic = Prefs.arabic(this);
         view.extra = Prefs.of(this).getInt("extra", Prefs.get(this, Prefs.TASHKEEL) ? 1 : 0);
@@ -302,8 +309,9 @@ public final class KiboardService extends InputMethodService {
     void onText(String text) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
-        if (view.arabic) text = Layouts.mirror(text);
         undoFrom = null;
+        final char shape = text.length() == 1 && Brackets.is(text.charAt(0)) ? text.charAt(0) : 0;
+        if (shape != 0 && !rawField && (view.arabic || ic.getTextBeforeCursor(1, 0) != null)) text = bracket(ic, shape);
         String[] done = null;
         boolean punct = text.length() == 1 && ".,،؛;:!?؟)".indexOf(text.charAt(0)) >= 0;
         if (punct) {
@@ -315,12 +323,75 @@ public final class KiboardService extends InputMethodService {
         }
         ic.commitText(text, 1);
         if (done != null) afterWord(done, text);
+        if (shape == 0) settleBracket(ic);
         autoSpaced = false;
         if (view.shift == 1) { view.shift = 0; view.invalidate(); }
         if (punct) updateShift();
         if (view.symbols && !view.shapes && view.mode == KeyboardView.MODE_KEYS && !view.numericOnly && "'".equals(text)) {
             view.symbols = false; view.rebuild();
         }
+    }
+
+    // ———————————————————— الأقواس ————————————————————
+
+    /** حقل يُحفظ فيه القوس كما هو على الزر: كلمة السر والرابط والبريد والأرقام. */
+    private boolean rawField;
+    /** آخر قوس كُتب ولم يُكتب قرينه بعد: شكله على الزر، وهل ثبت شكله بعد أول حرف يليه. */
+    private char pendShape;
+    private boolean pendSettled, pendOpen;
+    private int pendAt; // موضعه في فقرته، فلا يُمس قوس آخر
+
+    /** اتجاه الفقرة التي لا حرف فيها بعد: لوحة عربية، أو هاتف واجهته من اليمين. */
+    private boolean rtlDefault() {
+        return view.arabic || TextUtils.getLayoutDirectionFromLocale(java.util.Locale.getDefault()) == View.LAYOUT_DIRECTION_RTL;
+    }
+
+    private static String str(CharSequence c) { return c == null ? "" : c.toString(); }
+
+    /** الحرف الذي يظهر بشكل الزر في موضع المؤشر، ومعه يُضبط القوس الأول إن كان هذا قرينه. */
+    private String bracket(InputConnection ic, char shape) {
+        CharSequence sel = ic.getSelectedText(0);
+        String before = Brackets.tailPara(str(ic.getTextBeforeCursor(4000, 0)));
+        String after = Brackets.headPara(str(ic.getTextAfterCursor(300, 0)));
+        // قوسان يحيطان بكلام: يُكتبان فتحًا ثم إغلاقًا، فيحيطان به في الاتجاهين
+        if (pendShape != 0 && Brackets.pairs(shape) && shape == Brackets.mirror(pendShape) && (sel == null || sel.length() == 0)) {
+            int at = lastOf(before, shape);
+            if (pendOpen && at >= 0 && Math.abs(at - pendAt) <= 3 && before.length() - at <= 200) {
+                char o = Brackets.open(shape);
+                pendShape = 0;
+                if (before.charAt(at) != o) {
+                    ic.beginBatchEdit();
+                    ic.deleteSurroundingText(before.length() - at, 0);
+                    ic.commitText(o + before.substring(at + 1), 1);
+                    ic.endBatchEdit();
+                }
+                return String.valueOf(Brackets.mirror(o));
+            }
+        }
+        pendShape = shape;
+        pendSettled = false;
+        pendAt = before.length();
+        pendOpen = before.isEmpty() || !Words.isWordChar(before.charAt(before.length() - 1)) && !Character.isDigit(before.charAt(before.length() - 1));
+        return String.valueOf(Brackets.pick(before, shape, after, rtlDefault()));
+    }
+
+    /** آخر موضع للقوس بأيٍّ من شكليه. */
+    private static int lastOf(String s, char b) { return Math.max(s.lastIndexOf(b), s.lastIndexOf(Brackets.mirror(b))); }
+
+    /** أول حرف بعد القوس قد يقلب اتجاه السطر، فيُعاد القوس إلى الشكل الذي ضُغط. */
+    private void settleBracket(InputConnection ic) {
+        if (pendShape == 0 || pendSettled || rawField) return;
+        String before = Brackets.tailPara(str(ic.getTextBeforeCursor(4000, 0)));
+        int at = lastOf(before, pendShape);
+        if (at < 0 || Math.abs(at - pendAt) > 3) { pendShape = 0; return; }
+        if (!Brackets.anyStrong(before.substring(at + 1))) return;
+        pendSettled = true;
+        String after = Brackets.headPara(str(ic.getTextAfterCursor(300, 0)));
+        if (Brackets.shown(before + after, at, rtlDefault()) == pendShape) return;
+        ic.beginBatchEdit();
+        ic.deleteSurroundingText(before.length() - at, 0);
+        ic.commitText(Brackets.mirror(before.charAt(at)) + before.substring(at + 1), 1);
+        ic.endBatchEdit();
     }
 
     private void space(InputConnection ic) {
@@ -366,6 +437,7 @@ public final class KiboardService extends InputMethodService {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
         }
         autoSpaced = false;
+        pendShape = 0;
         updateShift();
     }
 
@@ -437,7 +509,7 @@ public final class KiboardService extends InputMethodService {
         if (ar != view.arabic) setLanguage(ar, false);
     }
 
-    /** السحب على المسافة. */
+    /** السحب على العمود الأيمن أو الأيسر، وزر السهم في صف الحركات. */
     void swipeLanguage() { setLanguage(!view.arabic, true); }
 
     /** واجهة الحروف دائمًا، لا الأشكال ولا السبورة ولا الوجوه. */
@@ -480,15 +552,15 @@ public final class KiboardService extends InputMethodService {
 
     /** الأرقام في الصف العلوي: لكل لغة اختيارها، والضغط المطوّل على أي رقم يقلبها. */
     private boolean digitsArabic(boolean arabicBoard) {
-        return Prefs.of(this).getBoolean(arabicBoard ? "dig_ar" : "dig_en", arabicBoard);
+        return Caps.digitsArabic(this, arabicBoard);
     }
 
-    void flipDigits() {
+    void flipDigits(boolean say) {
         boolean now = !view.digitsArabic;
         view.digitsArabic = now;
         Prefs.of(this).edit().putBoolean(view.arabic ? "dig_ar" : "dig_en", now).apply();
-        view.invalidate();
-        view.flash(now ? I18n.t("الأرقام عربية ١٢٣", "Arabic digits ١٢٣") : I18n.t("الأرقام إنجليزية 123", "English digits 123"));
+        view.rebuild();
+        if (say) view.flash(now ? I18n.t("الأرقام عربية ١٢٣", "Arabic digits ١٢٣") : I18n.t("الأرقام إنجليزية 123", "English digits 123"));
     }
 
     /** النصف السفلي من مفتاح النقطة: يُنزل اللوحة ويخفيها. */
@@ -679,6 +751,7 @@ public final class KiboardService extends InputMethodService {
                 boolean sp = b != null && b.length() == 1 && Words.isWordChar(b.charAt(0));
                 undoFrom = null;
                 c.commitText((sp ? " " : "") + r.get(0) + " ", 1);
+                settleBracket(c);
                 lastGlide = r.get(0);
                 autoSpaced = true;
                 suggestSeq++;
@@ -700,6 +773,7 @@ public final class KiboardService extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
         curText = null;
         curSteps = 0;
+        pendShape = 0;
         if (ic == null) return;
         ic.finishComposingText();
         CharSequence sel = ic.getSelectedText(0);

@@ -730,6 +730,7 @@ final class KeyboardView extends View {
         if (popupOwner != null && popupOwner.alts != null) drawAlts(c, popupOwner);
         drawTrail(c);
         for (int i = 0; i < ptrs.size(); i++) if (ptrs.valueAt(i).lang) drawLangHint(c, ptrs.valueAt(i));
+        drawCoach(c);
 
         // خط الليزر الذهبي عند فتح اللوحة
         if (introT < 1f) {
@@ -766,6 +767,55 @@ final class KeyboardView extends View {
             c.drawPath(t, stroke);
             stroke.setStrokeCap(Paint.Cap.BUTT);
         }
+    }
+
+    // ———————————————————— تعريف بمكان تبديل اللغة ————————————————————
+
+    private long coachAt;
+    private static final long COACH = 3200;
+
+    /** في أول 3 مرات بعد التحديث: سهم على الجانبين يبيّن أن تبديل اللغة صار بالسحب هناك. */
+    void coach() {
+        android.content.SharedPreferences sp = Prefs.of(getContext());
+        int n = sp.getInt("coach_swipe", 0);
+        if (n >= 3 || numericOnly) { coachAt = 0; return; }
+        sp.edit().putInt("coach_swipe", n + 1).apply();
+        coachAt = SystemClock.uptimeMillis();
+        invalidate();
+    }
+
+    private void coachDone() { Prefs.of(getContext()).edit().putInt("coach_swipe", 3).apply(); coachAt = 0; }
+
+    private void drawCoach(Canvas c) {
+        if (coachAt == 0) return;
+        long t = SystemClock.uptimeMillis() - coachAt;
+        if (t > COACH || mode != MODE_KEYS || symbols || moving()) { coachAt = 0; return; }
+        float f = (t % 1000) / 1000f, top = keysRect.top - rowH * 0.25f, bot = keysRect.top + rowH * 1.6f;
+        float y = bot + (top - bot) * Math.min(1, f * 1.3f), a = 9 * dp;
+        for (float x : new float[]{getWidth() * 0.05f, getWidth() * 0.95f}) {
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setColor(Theme.a(th.accent, 0xE0));
+            stroke.setStrokeWidth(4 * dp);
+            c.drawLine(x, bot, x, y, stroke);
+            c.drawLine(x, y, x - a, y + a, stroke);
+            c.drawLine(x, y, x + a, y + a, stroke);
+            stroke.setStrokeCap(Paint.Cap.BUTT);
+        }
+        pill(c, I18n.t("اسحب من هنا لتبديل اللغة", "Swipe here to switch language"), getWidth() / 2f, keysRect.top + rowH, 17);
+        postInvalidateOnAnimation();
+    }
+
+    private void pill(Canvas c, String s, float cx, float cy, float size) {
+        text.setTypeface(bold);
+        text.setTextSize(size * dp);
+        float w = text.measureText(s) + 30 * dp, hh = 42 * dp;
+        fill.setColor(th.popup);
+        c.drawRoundRect(cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2, hh / 2, hh / 2, fill);
+        stroke.setStrokeWidth(1.6f * dp);
+        stroke.setColor(th.accent);
+        c.drawRoundRect(cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2, hh / 2, hh / 2, stroke);
+        text.setColor(th.text);
+        c.drawText(s, cx, baseline(cy), text);
     }
 
     private static String langName(boolean ar) { return ar ? "العربية" : "English"; }
@@ -1389,7 +1439,13 @@ final class KeyboardView extends View {
         text.setTypeface(medium);
         text.setColor(Theme.a(th.text, 0xB0));
         fitText(langName(arabic), 14, r.width() - 16 * dp);
-        c.drawText(langName(arabic), cx, baseline(cy), text);
+        c.drawText(langName(arabic), cx, baseline(BuildConfig.BOARD_AD ? cy - 5 * dp : cy), text);
+        if (!BuildConfig.BOARD_AD) return;
+        // الملف المثبَّت مباشرة: اسم النسخة ورقمها ظاهران، فتُعرف النسخة المستعملة من اللوحة نفسها
+        text.setColor(Theme.a(th.accent, 0xE0));
+        String v = (Flavor.ADS ? "Lite " : CloudVoice.available() ? "VIP " : "") + BuildConfig.VERSION_NAME;
+        fitText(v, 10, r.width() - 12 * dp);
+        c.drawText(v, cx, baseline(cy + 11 * dp), text);
     }
 
     private void drawPreview(Canvas c, Key k) {
@@ -1662,6 +1718,7 @@ final class KeyboardView extends View {
     private float ts() { return 0.6f + 0.4f * scale; }
 
     private void down(int id, float x, float y, float rawY) {
+        coachAt = 0;
         for (int i = 0; i < ptrs.size(); i++) if (ptrs.valueAt(i).glide != 0) return; // إصبع ثانية أثناء السحب لا تكتب
         // لمسة جديدة تُنهي المفتاح السابق فورًا، فتبقى الكتابة السريعة بإصبعين صحيحة
         for (int i = ptrs.size() - 1; i >= 0; i--) {
@@ -1735,6 +1792,7 @@ final class KeyboardView extends View {
                     p.longRun = () -> { if (!stillHolding(p)) return; p.longFired = true; pressedTash = -1; svc.onText("\u0640"); invalidate(); };
                     h.postDelayed(p.longRun, 400);
                 } else if (!moving()) holdRuns(p);
+                startEdge(p, atSide(tashRects[pressedTash]), tashRects[pressedTash].width());
             }
         } else if (showDigits() && y < digRects[0].bottom) {
             p.region = 4;
@@ -1742,7 +1800,7 @@ final class KeyboardView extends View {
             svc.feedback(this);
             if (pressedDig >= 0) {
                 p.hold = digKeys[pressedDig];
-                startEdge(p, digRects[pressedDig].left < getWidth() * 0.08f || digRects[pressedDig].right > getWidth() * 0.92f, digRects[pressedDig].width());
+                startEdge(p, atSide(digRects[pressedDig]), digRects[pressedDig].width());
                 if (!moving()) holdRuns(p);
             }
         } else if (mode == MODE_HAND && boardRect.contains(x, y)) {
@@ -1779,13 +1837,17 @@ final class KeyboardView extends View {
 
     // ———————————————————— تبديل اللغة بالسحب على العمود الأيمن أو الأيسر ————————————————————
 
-    /** حرف في أول صفه أو آخره، في صفوف الحروف الثلاثة. */
+    /** عمودا اليمين وعمودا اليسار: ما كان وسطه في خُمس اللوحة الأول أو الأخير. */
+    private boolean atSide(RectF r) {
+        float c = r.centerX() / getWidth();
+        return c < 0.21f || c > 0.79f;
+    }
+
+    /** زر يبدأ منه سحب تبديل اللغة: حرف أو رمز على أحد الجانبين، في الصفوف الثلاثة فوق المسافة. */
     private boolean edgeKey(Key k) {
-        if (mode != MODE_KEYS || symbols || numericOnly || !k.isLetter() && k.code != Layouts.SHIFT) return false;
+        if (mode != MODE_KEYS || numericOnly || !k.isLetter() && k.code != Layouts.SHIFT && k.code != Layouts.MORE && !(symbols && k.code == 0)) return false;
         int i = rowOf(k);
-        if (i < 0 || i >= rows.size() - 1) return false;
-        List<Key> r = rows.get(i);
-        return r.get(0) == k || r.get(r.size() - 1) == k;
+        return i >= 0 && i < rows.size() - 1 && atSide(k.r);
     }
 
     private void startEdge(Ptr p, boolean on, float w) {
@@ -1794,29 +1856,34 @@ final class KeyboardView extends View {
         if (on && p.gn == 0) p.track(p.downX, p.downY);
     }
 
-    /** بقي الإصبع في عموده منذ لمسه: سحب إلى أعلى أو أسفل، لا كلمة. */
-    private boolean inColumn(Ptr p) {
+    /**
+     * سحب إلى أعلى أو أسفل، لا كلمة. الإبهام يرسم قوسًا، فيُسمح بميل نحو 30 درجة،
+     * ويضيق المسموح كلما طال السحب لأن الكلمات تبتعد عن عمودها.
+     */
+    private boolean vertical(Ptr p, float y) {
         float dev = 0, span = 0;
         for (int i = 0; i < p.gn; i++) {
             dev = Math.max(dev, Math.abs(p.gx[i] - p.downX));
             span = Math.max(span, Math.abs(p.gy[i] - p.downY));
         }
-        return dev <= Math.min(0.9f * p.edgeW, Math.max(0.55f * p.edgeW, 0.35f * span));
+        if (Math.abs(y - p.downY) < 0.75f * span) return false; // رجع الإصبع: ليس سحبًا واحدًا
+        return dev <= Math.max(Math.max(0.35f * p.edgeW, 0.6f * Math.min(span, 1.1f * rowH)), 0.52f * span);
     }
 
-    /** يعيد true ما دام السحب عموديًا على الطرف، ومعه p.lang: هل يكفي طوله للتبديل. */
+    /** يعيد true ما دام السحب عموديًا على الجانب، ومعه p.lang: هل يكفي طوله للتبديل. */
     private boolean edgeMove(Ptr p, float y) {
         float dy = Math.abs(y - p.downY);
         p.lang = false;
-        if (dy < 0.3f * rowH || !inColumn(p)) return false;
+        if (dy < Math.min(10 * dp, 0.2f * rowH) || !vertical(p, y)) return false;
         cancelLong(p);
-        p.lang = dy >= 0.85f * rowH;
+        p.lang = dy >= 0.62f * rowH;
         return true;
     }
 
     private void edgeSwitch(Ptr p, float y) {
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         svc.swipeLanguage();
+        coachDone();
         slideIn(0, y > p.downY ? -1 : 1);
     }
 
@@ -2319,6 +2386,16 @@ final class KeyboardView extends View {
         if (p == null) return;
         p.curX = x; p.curY = y;
         if (p.moveRun != null && Math.hypot(x - p.downX, y - p.downY) > 14 * dp) { h.removeCallbacks(p.moveRun); p.moveRun = null; }
+        // فُتحت أشكال الحرف لأن الإصبع تمهّل، ثم سُحب بعيدًا عنها إلى أعلى أو أسفل: المراد اللغة
+        if (p.alts != null && p.edge && p.region == 0 && !moving()) {
+            p.track(x, y);
+            float dy = y - p.downY;
+            if ((dy > 0.62f * rowH || dy < -1.9f * rowH) && vertical(p, y)) {
+                p.alts = null;
+                if (popupOwner == p) popupOwner = null;
+                p.longFired = false;
+            }
+        }
         if (p.alts != null) {
             for (int i = 0; i < p.altRects.length; i++) {
                 RectF r = p.altRects[i];
@@ -2327,13 +2404,14 @@ final class KeyboardView extends View {
             return;
         }
         boolean tracked = false;
-        if (p.edge && !p.longFired && p.glide == 0) {
+        if (p.edge && !p.longFired && p.glide != G_CURSOR) {
             p.track(x, y);
             tracked = true;
             boolean was = p.lang;
             if (edgeMove(p, y)) {
+                p.glide = 0;
                 if (p.key != null) { p.key.down = false; p.key = p.lang || moving() ? null : keyAt(x, y); }
-                pressedDig = -1;
+                pressedDig = pressedTash = -1;
                 p.lastX = x;
                 invalidate();
                 return;
@@ -2498,7 +2576,7 @@ final class KeyboardView extends View {
         if (p.repeatRun != null) h.removeCallbacks(p.repeatRun);
         if (!cancel) {
             if (p.lang) {
-                pressedDig = -1;
+                pressedDig = pressedTash = -1;
                 edgeSwitch(p, y);
             } else if (p.region != 0 && p.alts != null) {
                 pickAlt(p, p.hold);

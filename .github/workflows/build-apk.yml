@@ -36,6 +36,10 @@ jobs:
           cp app/build/outputs/apk/free/release/app-free-release.apk ../out/kiboardi.apk
           cp app/build/outputs/apk/play/release/app-play-release.apk ../out/kiboardi-play.apk
           cp app/build/outputs/apk/ads/release/app-ads-release.apk ../out/kiboardi-ads.apk
+          # نسختان باسم واضح ورقم الإصدار، فلا تختلط الملفات في مجلد التنزيلات
+          V=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" app/build.gradle)
+          cp ../out/kiboardi.apk "../out/Kiboardi-VIP-$V.apk"
+          cp ../out/kiboardi-ads.apk "../out/Kiboardi-Lite-$V.apk"
           # ملفات Google Play (aab): تُبنى بلا إعلان السبورة، والإعلانات في شاشة الإعدادات فقط
           if [ -n "$KS_PASSWORD" ]; then
             gradle :app:bundlePlayRelease :app:bundleAdsRelease -PnoBoardAd --no-daemon

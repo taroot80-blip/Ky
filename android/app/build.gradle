@@ -11,8 +11,8 @@ android {
         applicationId 'com.almaateeq.kiboardi'
         minSdk 26
         targetSdk 36
-        versionCode 45
-        versionName '3.7.0'
+        versionCode 46
+        versionName '3.7.1'
         // صوت Google الدقيق: الرمز يُحقن من أسرار المستودع في النسخة الشخصية فقط
         buildConfigField 'String', 'CLOUD_TOKEN', '""'
         // إعلان السبورة: في ملف لايت المثبَّت مباشرة فقط. ملف Google Play (aab) يُبنى بـ -PnoBoardAd فيخلو منه
@@ -68,6 +68,12 @@ android {
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     bundle { language { enableSplit = false } }
+    // الملف المثبَّت مباشرة (apk): معالجات الهواتف فقط (arm) ومضغوطة، فيصغر من 45 إلى نحو 9 ميجابايت ويسرع فحص الهاتف له.
+    // وملف Google Play (aab، بـ -PnoBoardAd) يبقى كاملًا، والمتجر يعطي كل هاتف معالجه.
+    if (!project.hasProperty('noBoardAd')) {
+        defaultConfig { ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } }
+        packaging { jniLibs { useLegacyPackaging = true } }
+    }
     androidResources { noCompress += ['txt'] }
     lint { abortOnError false; checkReleaseBuilds false }
     buildFeatures { buildConfig true }

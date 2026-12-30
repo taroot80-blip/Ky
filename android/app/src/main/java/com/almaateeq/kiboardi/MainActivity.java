@@ -912,7 +912,7 @@ public final class MainActivity extends Activity {
     private void aboutSection() {
         section(I18n.t("حول كيبوردي", "About Kiboardi"));
         LinearLayout c = card();
-        TextView head = text((CloudVoice.available() ? I18n.t("كيبوردي VIP", "Kiboardi VIP") : I18n.t("كيبوردي", "Kiboardi")) + I18n.t(" · الإصدار ", " · Version ") + versionName(), 18, bold, ACC);
+        TextView head = text((CloudVoice.available() ? I18n.t("كيبوردي VIP", "Kiboardi VIP") : I18n.t("كيبوردي", "Kiboardi")) + I18n.t(" · الإصدار ", " · Version ") + "\u2066" + versionName() + "\u2069", 18, bold, ACC);
         if (Flavor.ADS) head.setOnLongClickListener(v -> { pickOwner(); return true; });
         c.addView(head);
         c.addView(text(I18n.t("لوحة مفاتيح عربية صُمّمت للكاتب العربي أولًا، وفيها ما لا تجمعه لوحة أخرى:", "A keyboard designed for the Arabic writer first, with features no other keyboard brings together:"), 14, medium, dim(0xD9)));

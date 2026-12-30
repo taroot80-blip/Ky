@@ -28,6 +28,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.CursorAnchorInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodInfo;
@@ -155,6 +156,11 @@ public final class KiboardService extends InputMethodService {
                 || var == InputType.TYPE_TEXT_VARIATION_URI || var == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 || var == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS);
         pendShape = 0;
+        askDir = false;
+        webField = cls == InputType.TYPE_CLASS_TEXT && var == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT;
+        fieldId = info.packageName + ":" + info.fieldId;
+        fieldRtl = DIRS.get(fieldId);
+        if (fieldRtl == null && Brackets.firstRtl(info.hintText)) fieldRtl = true; // تلميح الحقل عربي، فواجهة التطبيق من اليمين
         capSentences = (flags & InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0;
         view.resetTouches();
         if (!restarting) view.dropMove();
@@ -183,7 +189,7 @@ public final class KiboardService extends InputMethodService {
         view.rebuild();
         updateShift();
         refreshSuggestions();
-        if (!restarting) view.playIntro();
+        if (!restarting) { view.playIntro(); view.coach(); }
     }
 
     @Override
@@ -216,6 +222,8 @@ public final class KiboardService extends InputMethodService {
         super.onUpdateSelection(os, oe, ns, ne, cs, ce);
         lastEditAt = SystemClock.uptimeMillis();
         selEnd = ne;
+        // أي كتابة بعد القوس، باقتراح أو صوت أو لصق، قد تقلب اتجاه السطر
+        if (pendShape != 0 && !pendSettled && ns == ne) { InputConnection c = getCurrentInputConnection(); if (c != null) settleBracket(c); }
         h.removeCallbacks(suggestTask);
         h.postDelayed(suggestTask, 60);
     }
@@ -323,7 +331,7 @@ public final class KiboardService extends InputMethodService {
         }
         ic.commitText(text, 1);
         if (done != null) afterWord(done, text);
-        if (shape == 0) settleBracket(ic);
+        if (shape == 0) settleBracket(ic); else if (!rawField) askDirection(ic);
         autoSpaced = false;
         if (view.shift == 1) { view.shift = 0; view.invalidate(); }
         if (punct) updateShift();
@@ -341,9 +349,51 @@ public final class KiboardService extends InputMethodService {
     private boolean pendSettled, pendOpen;
     private int pendAt; // موضعه في فقرته، فلا يُمس قوس آخر
 
-    /** اتجاه الفقرة التي لا حرف فيها بعد: لوحة عربية، أو هاتف واجهته من اليمين. */
+    /** اتجاه السطر الخالي من الحروف في هذا الحقل كما يرسمه التطبيق نفسه؛ null ما لم يُعرف. */
+    private Boolean fieldRtl;
+    private static final java.util.Map<String, Boolean> DIRS = new java.util.HashMap<>();
+    private String fieldId;
+    private boolean webField, askDir;
+
+    /** اتجاه الفقرة التي لا حرف فيها بعد: ما عُرف من التطبيق، وإلا فلوحة عربية أو هاتف واجهته من اليمين. */
     private boolean rtlDefault() {
+        if (fieldRtl != null) return fieldRtl;
         return view.arabic || TextUtils.getLayoutDirectionFromLocale(java.util.Locale.getDefault()) == View.LAYOUT_DIRECTION_RTL;
+    }
+
+    /** سطر من علامات فقط: يُسأل التطبيق عن اتجاهه، فقد تكون لغته غير لغة الهاتف. */
+    private void askDirection(InputConnection ic) {
+        if (!Brackets.neutral(line(ic))) return;
+        askDir = true;
+        try { ic.requestCursorUpdates(InputConnection.CURSOR_UPDATE_IMMEDIATE); } catch (Exception e) { askDir = false; }
+    }
+
+    private String line(InputConnection ic) {
+        return Brackets.tailPara(str(ic.getTextBeforeCursor(4000, 0))) + Brackets.headPara(str(ic.getTextAfterCursor(300, 0)));
+    }
+
+    @Override
+    public void onUpdateCursorAnchorInfo(CursorAnchorInfo info) {
+        super.onUpdateCursorAnchorInfo(info);
+        InputConnection ic = getCurrentInputConnection();
+        if (!askDir || info == null || ic == null) return;
+        askDir = false;
+        int fl = info.getInsertionMarkerFlags();
+        boolean rtl = (fl & CursorAnchorInfo.FLAG_IS_RTL) != 0;
+        // صفحات الويب وبعض التطبيقات لا تذكر الاتجاه، فلا يُفهم سكوتها أنه من اليسار
+        if (!rtl && (webField || fl == 0)) return;
+        if (!Brackets.neutral(line(ic))) return;
+        boolean was = rtlDefault();
+        fieldRtl = rtl;
+        DIRS.put(fieldId, rtl);
+        String before = Brackets.tailPara(str(ic.getTextBeforeCursor(4000, 0)));
+        if (was == rtl || pendShape == 0 || before.length() != pendAt + 1) return;
+        char c = before.charAt(pendAt);
+        if (!Brackets.is(c) || Brackets.shown(before, pendAt, rtl) == pendShape) return;
+        ic.beginBatchEdit();
+        ic.deleteSurroundingText(1, 0);
+        ic.commitText(String.valueOf(Brackets.mirror(c)), 1);
+        ic.endBatchEdit();
     }
 
     private static String str(CharSequence c) { return c == null ? "" : c.toString(); }

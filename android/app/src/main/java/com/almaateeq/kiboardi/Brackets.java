@@ -44,6 +44,21 @@ final class Brackets {
         return false;
     }
 
+    /** سطر فيه علامات فقط: لا حرف ولا رقم يحدد له اتجاهًا. */
+    static boolean neutral(String s) {
+        if (s.isEmpty() || anyStrong(s)) return false;
+        for (int i = 0; i < s.length(); i++) if (Character.isDigit(s.charAt(i))) return false;
+        return true;
+    }
+
+    /** أول حرف في النص عربي (أو من لغة تُكتب من اليمين). */
+    static boolean firstRtl(CharSequence s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++)
+            if (strong(s.charAt(i))) return Character.getDirectionality(s.charAt(i)) != Character.DIRECTIONALITY_LEFT_TO_RIGHT;
+        return false;
+    }
+
     /** ما بعد آخر سطر جديد. */
     static String tailPara(String s) { return s.substring(s.lastIndexOf('\n') + 1); }
 

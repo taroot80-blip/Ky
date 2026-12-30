@@ -1,0 +1,2 @@
+package com.almaateeq.kiboardi;
+public final class R { public static final class drawable { public static final int ic_fg=1; } public static final class mipmap { public static final int ic_launcher=2; } public static final class string { public static final int app_name=3; } }

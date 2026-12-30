@@ -1,0 +1,2 @@
+package com.almaateeq.kiboardi;
+public final class BuildConfig { public static final String CLOUD_TOKEN=System.getProperty("tok",""); public static final boolean BOARD_AD=false; public static final String ADMOB_BANNER="x"; public static final String APPLICATION_ID="com.almaateeq.kiboardi"; public static final int VERSION_CODE=46; public static final String VERSION_NAME="3.7.1"; public static final boolean DEBUG=true; }
